@@ -136,6 +136,7 @@ create_cluster
     | create_inmemory_join_group
     | create_java
     | create_json_collection_table
+    | create_logical_partition_tracking
     | create_mle_env
     | create_mle_module
     | create_json_collection_view
@@ -583,7 +584,12 @@ partition_by_clause
     ;
 
 result_cache_clause
-    : RESULT_CACHE relies_on_part? ('(' MODE (DEFAULT | FORCE ) ')')?
+    : RESULT_CACHE relies_on_part? ('(' result_cache_option (',' result_cache_option)* ')')?
+    ;
+
+result_cache_option
+    : MODE (DEFAULT | FORCE)
+    | STANDBY (ENABLE | DISABLE)
     ;
 
 accessible_by_clause
@@ -2864,6 +2870,8 @@ compiler_parameters_clause
 parameter_value
     : regular_id
     | CHAR_STRING
+    | numeric
+    | UNSIGNED_INTEGER
     ;
 
 library_name
@@ -3268,7 +3276,8 @@ alter_materialized_view
         | annotations_clause
         | (cache_or_nocache)
     )? alter_iot_clauses? (USING INDEX physical_attributes_clause)? alter_mv_option1? (
-        enable_or_disable QUERY REWRITE
+        enable_or_disable QUERY REWRITE unusable_editions_clause?
+        | QUERY REWRITE unusable_editions_clause?
         | COMPILE
         | CONSIDER FRESH
     )?
@@ -3539,7 +3548,7 @@ create_mv_refresh
     ;
 
 query_rewrite_clause
-    : (ENABLE | DISABLE) QUERY REWRITE unusable_editions_clause?
+    : (ENABLE | DISABLE)? QUERY REWRITE unusable_editions_clause?
     ;
 
 unusable_editions_clause
@@ -3570,6 +3579,10 @@ oracle_namespace
     ;
 
 //https://docs.oracle.com/cd/E11882_01/server.112/e41084/statements_5001.htm#SQLRF01201
+create_logical_partition_tracking
+    : CREATE LOGICAL PARTITION TRACKING ON tableview_name table_partitioning_clauses
+    ;
+
 // --- Oracle 23ai Multilingual Engine (MLE) objects ----------------------------
 create_mle_env
     : CREATE (OR REPLACE)? MLE ENV (IF NOT EXISTS)? (schema_name '.')? id_expression (
@@ -3820,7 +3833,7 @@ create_hybrid_vector_index
     ;
 
 vector_index_parameters
-    : PARAMETERS '(' vector_index_parameter (',' vector_index_parameter)* ')'
+    : PARAMETERS '(' (CHAR_STRING | vector_index_parameter) (',' (CHAR_STRING | vector_index_parameter))* ')'
     ;
 
 vector_index_parameter
@@ -5995,7 +6008,11 @@ drop_column_clause
         CASCADE CONSTRAINTS
         | INVALIDATE
     )*
-    | DROP (COLUMN column_name | '(' column_name (',' column_name)* ')') (
+    | DROP (
+        COLUMN column_name
+        | '(' column_name (',' column_name)* ')'
+        | '('? PERIOD FOR column_name ')'?
+    ) (
         CASCADE CONSTRAINTS
         | INVALIDATE
     )* (CHECKPOINT UNSIGNED_INTEGER)?
@@ -6036,10 +6053,10 @@ modify_col_substitutable
 
 add_column_clause
     : ADD (
-        '(' (column_definition | virtual_column_definition) (
-            ',' (column_definition | virtual_column_definition)
+        '(' (column_definition | virtual_column_definition | period_definition) (
+            ',' (column_definition | virtual_column_definition | period_definition)
         )* ')'
-        | ( column_definition | virtual_column_definition)
+        | ( column_definition | virtual_column_definition | period_definition)
     ) column_properties?
     ;
 
@@ -7451,7 +7468,8 @@ vertex_pattern
     ;
 
 edge_pattern
-    : MINUS_SIGN edge_pattern_bracket? (MINUS_SIGN GREATER_THAN_OP)?
+    : MINUS_SIGN GREATER_THAN_OP
+    | MINUS_SIGN edge_pattern_bracket? (MINUS_SIGN GREATER_THAN_OP)?
     | LESS_THAN_OP MINUS_SIGN edge_pattern_bracket? (MINUS_SIGN GREATER_THAN_OP)?
     | LESS_THAN_OP GREATER_THAN_OP
     ;
