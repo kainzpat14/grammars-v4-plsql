@@ -1904,6 +1904,7 @@ SUBTYPE                        : 'SUBTYPE';
 SUCCESSFUL                     : 'SUCCESSFUL';
 SUCCESS                        : 'SUCCESS';
 SUMMARY                        : 'SUMMARY';
+SUPPRESSES_WARNING_6009        : 'SUPPRESSES_WARNING_6009';
 SUPPLEMENTAL                   : 'SUPPLEMENTAL';
 SUSPEND                        : 'SUSPEND';
 SWAP_JOIN_INPUTS               : 'SWAP_JOIN_INPUTS';

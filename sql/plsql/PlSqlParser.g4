@@ -2978,11 +2978,11 @@ alter_view_editionable
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-VIEW.html
 create_view
-    : CREATE (OR REPLACE)? (NO? FORCE)? editioning_clause? VIEW (IF NOT EXISTS)? (schema_name '.')? v = id_expression (
+    : CREATE (OR REPLACE)? (FORCE | NOFORCE)? editioning_clause? VIEW (IF NOT EXISTS)? (schema_name '.')? v = id_expression (
         IF NOT EXISTS
     )? (SHARING '=' (METADATA | EXTENDED? DATA | NONE))? view_options? (
         DEFAULT COLLATION cn = id_expression
-    )? (BEQUEATH (CURRENT_USER | DEFINER))? AS select_only_statement subquery_restriction_clause? (
+    )? (BEQUEATH (CURRENT_USER | DEFINER))? annotations_clause? AS select_only_statement subquery_restriction_clause? (
         CONTAINER_MAP
         | CONTAINERS_DEFAULT
     )?
@@ -3706,7 +3706,7 @@ duality_view_definition
 
 duality_view_element
     : (schema_name '.')? duality_field_name duality_view_annotation* (
-        '{' duality_view_field* '}'
+        duality_view_object
         | '[' (duality_view_element | duality_view_object) (',' (duality_view_element | duality_view_object))* ']'
     )
     ;
@@ -3756,7 +3756,7 @@ duality_view_value
     ;
 
 duality_view_object
-    : '{' duality_view_field* '}'
+    : '{' (duality_view_field (','? duality_view_field)*)? '}'
     ;
 
 duality_view_tags
@@ -4992,7 +4992,7 @@ truncate_table
     ;
 
 drop_table
-    : DROP TABLE tableview_name (IF EXISTS)? (AS tableview_name)? (CASCADE (CONSTRAINT | CONSTRAINTS))? PURGE? (AS table_alias)? FORCE?
+    : DROP TABLE (IF EXISTS)? tableview_name (IF EXISTS)? (AS tableview_name)? (CASCADE (CONSTRAINT | CONSTRAINTS))? PURGE? (AS table_alias)? FORCE?
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/DROP-TABLESPACE.html
@@ -5124,7 +5124,9 @@ alter_cluster
         | allocate_extent_clause
         | deallocate_unused_clause
         | cache_or_nocache
-    )+ parallel_clause?
+        | parallel_clause
+        | MODIFY PARTITION partition_name modify_table_partition_action+
+    )+
     ;
 
 drop_analytic_view
@@ -5656,7 +5658,7 @@ create_database_link
     ;
 
 drop_database_link
-    : DROP PUBLIC? DATABASE LINK link_name
+    : DROP PUBLIC? DATABASE LINK (IF EXISTS)? link_name
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/ALTER-TABLESPACE-SET.html
@@ -5744,7 +5746,10 @@ alter_table_action
     | DROP CLUSTERING
     | NOT? FOR STAGING
     | MODIFY CLUSTERING (yes_no? ON LOAD | yes_no? ON DATA MOVEMENT)
-    | (COLUMN)? column_name IS OF TYPE '(' ONLY? type_name ')'
+    | (COLUMN)? column_name IS OF TYPE (
+        '(' ONLY type_name ')'
+        | '(' type_name ')'
+    )
     | alter_external_table_op+
     | PCTTHRESHOLD UNSIGNED_INTEGER
     | MAPPING TABLE alter_mapping_table_op
@@ -5804,7 +5809,7 @@ add_table_partition
         range_partition_desc
         | list_partition_desc
         | PARTITION partition_name? (TABLESPACE tablespace)? key_compression? UNUSABLE?
-        | PARTITION partition_name (',' PARTITION partition_name)+ (BEFORE PARTITION partition_name)?
+        | PARTITION partition_name (',' PARTITION partition_name)+ (BEFORE PARTITION partition_name)? parallel_clause?
         | OVERFLOW_ (
             TABLESPACE tablespace
             | '(' partitioning_storage_clause (',' partitioning_storage_clause)* ')'
@@ -5868,7 +5873,7 @@ modify_table_partition_action
     | deallocate_unused_clause
     | shrink_clause
     | REBUILD? UNUSABLE LOCAL INDEXES
-    | COALESCE SUBPARTITION
+    | COALESCE SUBPARTITION (parallel_clause | allow_or_disallow CLUSTERING | update_index_clauses)*
     ;
 
 split_table_partition
@@ -5955,7 +5960,13 @@ rename_lob_clause
     ;
 
 modify_varray_clause
-    : MODIFY VARRAY varray_item '(' (SHRINK SPACE_KEYWORD | allocate_extent_clause | deallocate_unused_clause) ')'
+    : MODIFY VARRAY varray_item '(' (
+        SHRINK SPACE_KEYWORD
+        | CACHE
+        | NOCACHE
+        | allocate_extent_clause
+        | deallocate_unused_clause
+    ) ')'
     ;
 
 set_subpartition_template_clause
@@ -5997,6 +6008,7 @@ alter_table_properties_1
         | TEXT '(' column_name (',' column_name)* ')'
         | SET STORE IN '(' tablespace (',' tablespace)* ')'
         | SET PARTITIONING (AUTOMATIC | MANUAL)
+        | DEFAULT COLLATION id_expression
         | upgrade_table_clause
         | records_per_block_clause
         | parallel_clause
@@ -6198,7 +6210,7 @@ modify_col_properties
         EVALUATE USING CURRENT EDITION
         | UNUSABLE BEFORE (CURRENT EDITION | EDITION edition_name)
     )?
-    | column_name datatype? (DOMAIN domain_name)? (
+    | column_name datatype? (DOMAIN domain_name)? (COLLATE column_collation_name)? (
         DEFAULT (ON NULL_)? (FOR (INSERT ONLY | INSERT AND UPDATE | UPDATE))? expression
         | identity_clause
         | DROP IDENTITY
@@ -6641,6 +6653,7 @@ pragma_declaration
         | RESTRICT_REFERENCES '(' (identifier | DEFAULT) (',' identifier)+ ')'
         | DEPRECATE '(' identifier ( ',' CHAR_STRING)? ')'
         | COVERAGE '(' CHAR_STRING ')'
+        | SUPPRESSES_WARNING_6009
         | UDF
     ) ';'
     ;
@@ -7337,7 +7350,7 @@ for_update_options
     ;
 
 update_statement
-    : UPDATE general_table_ref update_set_clause from_clause? where_clause? static_returning_clause? error_logging_clause?
+    : UPDATE general_table_ref update_set_clause from_clause? where_clause? static_returning_clause? error_logging_clause? order_by_clause?
     ;
 
 // Update Specific Clauses
@@ -9033,7 +9046,8 @@ native_datatype_element
     | FLOAT
     | REAL
     | NCHAR VARYING?
-    | LONG RAW?
+    | NATIONAL (CHAR | CHARACTER) VARYING?
+    | LONG (RAW | VARCHAR)?
     | CHAR VARYING?
     | CHARACTER VARYING?
     | VARCHAR2
