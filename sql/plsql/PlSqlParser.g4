@@ -1176,6 +1176,7 @@ modifier_clause
 object_member_spec
     : identifier type_spec sqlj_object_type_attr?
     | element_spec
+    | out_of_line_ref_constraint
     ;
 
 sqlj_object_type_attr
@@ -2480,7 +2481,9 @@ partition_extention_clause
 
 validation_clauses
     : VALIDATE REF UPDATE (SET DANGLING TO NULL_)?
-    | VALIDATE STRUCTURE (CASCADE FAST | CASCADE online_or_offline? into_clause? | CASCADE)? online_or_offline? into_clause?
+    | VALIDATE STRUCTURE (CASCADE FAST | CASCADE online_or_offline? into_clause? | CASCADE)? (
+        COMPLETE
+    )? online_or_offline? into_clause?
     ;
 
 compute_clauses
@@ -4108,7 +4111,9 @@ dynamic_base_profile
 create_outline
     : CREATE (OR REPLACE)? (PUBLIC | PRIVATE)? OUTLINE (o = id_expression)? (
         FROM (PUBLIC | PRIVATE)? so = id_expression
-    )? (FOR CATEGORY c = id_expression)? (ON statement)?
+    )? (FOR CATEGORY c = id_expression)? (
+        ON (statement | create_table | create_index | alter_index | drop_index)
+    )?
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-RESTORE-POINT.html
@@ -4251,7 +4256,7 @@ blockchain_hash_and_data_format_clause
     : HASHING USING (SHA2_512_Q | SHA2_512) (
         CONFIGURE UNSIGNED_INTEGER SYSTEM CHAINS PER INSTANCE
     )? (
-        WITH ROW VERSION (AND USER CHAIN identifier ('(' column_name ')')?)?
+        WITH ROW VERSION (AND USER CHAIN identifier ('(' column_name (',' column_name)* ')')?)?
     )? VERSION (V1_Q | identifier)
     ;
 
@@ -4293,7 +4298,10 @@ indexing_clause
     ;
 
 attribute_clustering_clause
-    : CLUSTERING clustering_join? cluster_clause (yes_no? ON LOAD)? (yes_no? ON DATA MOVEMENT)? (yes_no ON MODIFY)? zonemap_clause?
+    : CLUSTERING (
+        table_name (JOIN table_name ON '(' expression ')')+
+        | clustering_join?
+    ) cluster_clause (yes_no? ON LOAD)? (yes_no? ON DATA MOVEMENT)? (yes_no ON MODIFY)? zonemap_clause?
     ;
 
 clustering_join
@@ -7535,7 +7543,10 @@ values_clause
     ;
 
 merge_statement
-    : MERGE INTO selected_tableview USING selected_tableview ON '(' condition ')' (
+    : MERGE INTO selected_tableview USING (
+        selected_tableview
+        | '(' values_clause ')' (AS? table_alias)? ('(' column_name (',' column_name)* ')')?
+    ) ON '(' condition ')' (
         merge_update_clause merge_insert_clause?
         | merge_insert_clause merge_update_clause?
     ) error_logging_clause? static_returning_clause?
@@ -9123,7 +9134,7 @@ argument
         PARTITION BY '(' column_name (',' column_name)* ')' (
             ORDER BY '(' order_by_elements ')'
         )?
-        | ORDER BY '(' order_by_elements ')'
+        | ORDER BY '(' order_by_elements (',' order_by_elements)* ')'
     )
     | (identifier '=' '>')? (FINAL | RUNNING)? expression
     | (DISTINCT | ALL | UNIQUE) (FINAL | RUNNING)? expression
@@ -9173,7 +9184,7 @@ json_type_modifier_element
         | INTERVAL YEAR TO MONTH
         | INTERVAL DAY TO SECOND
     )?
-    | ARRAY '(' (NUMBER (ALLOW | DISALLOW) NULL_ (',' UNSIGNED_INTEGER)? | ASTERISK | SORT) (',' (
+    | ARRAY '(' (NUMBER ((ALLOW | DISALLOW) NULL_)? (',' UNSIGNED_INTEGER)? | ASTERISK | SORT) (',' (
         NUMBER (ALLOW | DISALLOW) NULL_
         | ASTERISK
         | SORT
