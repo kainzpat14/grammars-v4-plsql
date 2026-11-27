@@ -6741,7 +6741,7 @@ table_ref_aux
     ;
 
 table_ref_aux_internal
-    : dml_table_expression_clause (pivot_clause | unpivot_clause)?                # table_ref_aux_internal_one
+    : dml_table_expression_clause (pivot_clause | unpivot_clause)? row_pattern_clause? # table_ref_aux_internal_one
     | '(' table_ref subquery_operation_part* ')' (pivot_clause | unpivot_clause)? # table_ref_aux_internal_two
     | ONLY '(' dml_table_expression_clause ')'                                    # table_ref_aux_internal_thre
     ;
@@ -7124,6 +7124,7 @@ vector_chunks_split_clause
         | NEWLINE_
         | SPACE_KEYWORD
         | SENTENCE
+    | SKIP_
         | RECURSIVELY
         | CUSTOM '(' expression (',' expression)* ')'
     )
@@ -7142,6 +7143,85 @@ vector_chunks_normalize_option
     | PUNCTUATION
     | WIDECHAR
     ;
+// --- Oracle row pattern recognition (MATCH_RECOGNIZE) -------------------------
+row_pattern_clause
+    : MATCH_RECOGNIZE '(' row_pattern_partition_clause? row_pattern_order_clause? row_pattern_measures_clause?
+        row_pattern_rows_clause? row_pattern_after_clause? PATTERN '(' row_pattern_expression ')' row_pattern_subset_clause?
+        row_pattern_define_clause? ')'
+    ;
+
+row_pattern_partition_clause
+    : PARTITION BY expressions_
+    ;
+
+row_pattern_order_clause
+    : ORDER BY order_by_elements
+    ;
+
+row_pattern_measures_clause
+    : MEASURES row_pattern_measure (',' row_pattern_measure)*
+    ;
+
+row_pattern_measure
+    : (FINAL | RUNNING)? expression (AS? column_alias)?
+    ;
+
+row_pattern_rows_clause
+    : ONE ROW PER MATCH
+    | ALL ROWS PER MATCH (SHOW | OMIT)? EMPTY_ MATCHES? (WITH UNMATCHED ROWS)?
+    ;
+
+row_pattern_after_clause
+    : AFTER MATCH SKIP_ (
+        TO NEXT ROW
+        | PAST LAST ROW
+        | TO (FIRST | LAST)? identifier
+    )
+    ;
+
+row_pattern_expression
+    : row_pattern_term ('|' row_pattern_term)*
+    ;
+
+row_pattern_term
+    : row_pattern_factor+
+    ;
+
+row_pattern_factor
+    : row_pattern_primary row_pattern_quantifier?
+    ;
+
+row_pattern_primary
+    : CARRET_OPERATOR_PART
+    | DOLLAR_SIGN
+    | identifier
+    | '(' row_pattern_expression ')'
+    | '{' MINUS_SIGN row_pattern_expression MINUS_SIGN '}'
+    ;
+
+row_pattern_quantifier
+    : ASTERISK QUESTION_OP?
+    | PLUS_SIGN QUESTION_OP?
+    | QUESTION_OP QUESTION_OP?
+    | '{' UNSIGNED_INTEGER (',' UNSIGNED_INTEGER?)? '}' QUESTION_OP?
+    ;
+
+row_pattern_subset_clause
+    : SUBSET row_pattern_subset_item (',' row_pattern_subset_item)*
+    ;
+
+row_pattern_subset_item
+    : identifier '=' '(' identifier (',' identifier)* ')'
+    ;
+
+row_pattern_define_clause
+    : DEFINE row_pattern_define (',' row_pattern_define)*
+    ;
+
+row_pattern_define
+    : identifier AS expression
+    ;
+
 // --- Oracle 23ai SQL property graph queries ------------------------------------
 graph_table_clause
     : GRAPH_TABLE '(' graph_reference graph_pattern graph_table_shape ')'
@@ -7393,7 +7473,8 @@ unary_expression
     ;
 
 unary_expression_core
-    : case_expression
+    : (FINAL | RUNNING) unary_expression_core
+    | case_expression
     | quantified_expression
     | json_constructor
     | standard_function
@@ -7853,7 +7934,7 @@ other_function
     | EXTRACT '(' regular_id FROM concatenation ')'
     | (FIRST_VALUE | LAST_VALUE) function_argument_analytic respect_or_ignore_nulls? over_clause
     | (LEAD | LAG) function_argument_analytic respect_or_ignore_nulls? over_clause
-    | standard_prediction_function_keyword '(' expressions_ cost_matrix_clause? using_clause? ')'
+    | standard_prediction_function_keyword '(' prediction_arguments ')' over_clause?
     | (TO_BINARY_DOUBLE | TO_BINARY_FLOAT | TO_NUMBER | TO_TIMESTAMP | TO_TIMESTAMP_TZ) '(' concatenation (
         DEFAULT concatenation ON CONVERSION ERROR
     )? (',' quoted_string (',' quoted_string)?)? ')'
@@ -7891,6 +7972,39 @@ other_function
 
 time_bucket_start_clause
     : (START | END) (LAST DAY OF MONTH)? (ON OVERFLOW_ ERROR)?
+    ;
+
+prediction_arguments
+    : (prediction_target | expression) prediction_item* prediction_cost_clause? prediction_using_clause
+    ;
+
+prediction_target
+    : FOR expression
+    | OF (ANOMALY | expression)
+    ;
+
+prediction_item
+    : ',' (
+        expression
+        | numeric
+        | NULL_
+        | ANOMALY
+        | ABS
+        | ASC
+        | DESC
+    )
+    ;
+
+prediction_cost_clause
+    : COST (MODEL AUTO? | '(' expressions_ ')')?
+    ;
+
+prediction_using_clause
+    : USING (ASTERISK | prediction_using_item (',' prediction_using_item)*)
+    ;
+
+prediction_using_item
+    : (tableview_name '.' ASTERISK | expression) (AS? identifier)?
     ;
 
 over_clause_keyword
