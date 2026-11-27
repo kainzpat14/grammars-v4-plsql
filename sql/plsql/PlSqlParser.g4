@@ -82,6 +82,7 @@ sql_unit
     | alter_function
     | alter_hierarchy
     | alter_index
+    | alter_indextype
     | alter_inmemory_join_group
     | alter_java
     | alter_library
@@ -93,6 +94,7 @@ sql_unit
     | alter_outline
     | alter_package
     | alter_pmem_filestore
+    | alter_property_graph
     | alter_procedure
     | alter_resource_cost
     | alter_role
@@ -126,6 +128,7 @@ create_cluster
     | create_flashback_archive
     | create_hierarchy
     | create_index
+    | create_indextype
     | create_inmemory_join_group
     | create_java
     | create_library
@@ -136,6 +139,7 @@ create_cluster
     | create_operator
     | create_outline
     | create_pmem_filestore
+    | create_property_graph
     | create_profile
     | create_restore_point
     | create_role
@@ -149,6 +153,8 @@ create_cluster
     | create_type_spec
     | create_user
     | create_view
+    | create_vector_index
+    | create_hybrid_vector_index
     | drop_analytic_view
     | drop_attribute_dimension
     | drop_audit_policy
@@ -166,6 +172,7 @@ create_cluster
     | drop_index
     | drop_indextype
     | drop_inmemory_join_group
+    | drop_property_graph
     | drop_java
     | drop_library
     | drop_lockdown_profile
@@ -2525,7 +2532,7 @@ disassociate_statistics
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/DROP-INDEXTYPE.html
 drop_indextype
-    : DROP INDEXTYPE (schema_name '.')? it = id_expression FORCE?
+    : DROP INDEXTYPE (IF EXISTS)? (schema_name '.')? it = id_expression FORCE?
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/DROP-INMEMORY-JOIN-GROUP.html
@@ -3420,6 +3427,113 @@ oracle_namespace
     ;
 
 //https://docs.oracle.com/cd/E11882_01/server.112/e41084/statements_5001.htm#SQLRF01201
+// --- Oracle 23ai indextype, property graph and vector index objects ------------
+create_indextype
+    : CREATE (OR REPLACE)? INDEXTYPE (IF NOT EXISTS)? (schema_name '.')? id_expression (
+        SHARING '=' NONE
+    )? FOR indextype_operator (',' indextype_operator)* USING type_name indextype_storage?
+    ;
+
+indextype_operator
+    : (schema_name '.')? id_expression '(' (type_spec (',' type_spec)*)? ')'
+    ;
+
+indextype_storage
+    : WITH LOCAL RANGE PARTITION indextype_storage_tables?
+    | WITH LOCAL PARTITION indextype_storage_tables?
+    | WITH (SYSTEM | USER) MANAGED STORAGE TABLES
+    | WITH ARRAY DML '(' type_spec ',' type_spec ')' (
+        ',' '(' type_spec ',' type_spec ')'
+    )*
+    | WITHOUT ARRAY DML
+    ;
+
+indextype_storage_tables
+    : WITH (SYSTEM | USER) MANAGED STORAGE TABLES
+    ;
+
+alter_indextype
+    : ALTER INDEXTYPE (IF EXISTS)? (schema_name '.')? id_expression (
+        ADD indextype_operator (',' (ADD | DROP)? indextype_operator)*
+        | DROP indextype_operator (',' (ADD | DROP)? indextype_operator)*
+        | USING type_name indextype_storage?
+        | COMPILE
+    )
+    ;
+
+create_property_graph
+    : CREATE (OR REPLACE)? PROPERTY GRAPH (IF NOT EXISTS)? (schema_name '.')? id_expression
+        VERTEX TABLES '(' property_graph_vertex_table (',' property_graph_vertex_table)* ')' (
+        EDGE TABLES '(' property_graph_edge_table (',' property_graph_edge_table)* ')'
+    )? property_graph_options?
+    ;
+
+property_graph_vertex_table
+    : tableview_name (KEY '(' column_name (',' column_name)* ')')? property_graph_label_clause*
+    ;
+
+property_graph_label_clause
+    : LABEL graph_label_expression (
+        NO PROPERTIES
+        | PROPERTIES (
+            ARE ALL COLUMNS (EXCEPT '(' column_name (',' column_name)* ')')?
+            | '(' column_name (',' column_name)* ')'
+        )
+    )?
+    ;
+
+property_graph_edge_table
+    : tableview_name (KEY '(' column_name (',' column_name)* ')')? (
+        SOURCE KEY '(' column_name (',' column_name)* ')' REFERENCES tableview_name (
+            '(' column_name (',' column_name)* ')'
+        )?
+    )? (
+        DESTINATION KEY '(' column_name (',' column_name)* ')' REFERENCES tableview_name (
+            '(' column_name (',' column_name)* ')'
+        )?
+    )? property_graph_label_clause*
+    ;
+
+property_graph_options
+    : OPTIONS '(' property_graph_option (',' property_graph_option)* ')'
+    ;
+
+property_graph_option
+    : (ALLOW | DISALLOW) MIXED PROPERTY TYPES
+    | (ENFORCED | TRUSTED) MODE
+    ;
+
+alter_property_graph
+    : ALTER PROPERTY GRAPH (IF EXISTS)? (schema_name '.')? id_expression (COMPILE | property_graph_options)
+    ;
+
+drop_property_graph
+    : DROP PROPERTY GRAPH (IF EXISTS)? (schema_name '.')? id_expression
+    ;
+
+create_vector_index
+    : CREATE VECTOR INDEX (IF NOT EXISTS)? (schema_name '.')? id_expression ON tableview_name '(' column_name ')' (
+        INCLUDE '(' column_name (',' column_name)* ')'
+    )? GLOBAL? ORGANIZATION (INMEMORY NEIGHBOR GRAPH | NEIGHBOR PARTITIONS) (
+        DISTANCE (COSINE | DOT | EUCLIDEAN | HAMMING | L2_SQUARED | MANHATTAN)
+    )? (WITH TARGET ACCURACY expression PERCENT_KEYWORD?)? vector_index_parameters? parallel_clause?
+    ;
+
+create_hybrid_vector_index
+    : CREATE HYBRID VECTOR INDEX (IF NOT EXISTS)? (schema_name '.')? id_expression ON tableview_name '(' column_name ')' (
+        ORDER BY column_name (',' column_name)*
+        | FILTER BY column_name (',' column_name)*
+    )? vector_index_parameters? LOCAL? parallel_clause?
+    ;
+
+vector_index_parameters
+    : PARAMETERS '(' vector_index_parameter (',' vector_index_parameter)* ')'
+    ;
+
+vector_index_parameter
+    : identifier (identifier | numeric | CHAR_STRING)?
+    ;
+
 // --- Oracle 23ai domain objects -------------------------------------------------
 create_domain
     : CREATE USECASE? FLEXIBLE? DOMAIN (IF NOT EXISTS)? domain_name (
@@ -6602,7 +6716,9 @@ offset_clause
     ;
 
 fetch_clause
-    : FETCH (FIRST | NEXT) (expression PERCENT_KEYWORD?)? (ROW | ROWS) (ONLY | WITH TIES)
+    : FETCH APPROXIMATE? (FIRST | NEXT) (expression PERCENT_KEYWORD?)? (ROW | ROWS) (ONLY | WITH TIES) (
+        WITH TARGET ACCURACY expression PERCENT_KEYWORD?
+    )?
     ;
 
 for_update_clause
@@ -8055,6 +8171,7 @@ datatype
     : native_datatype_element precision_part? (WITH LOCAL? TIME ZONE | CHARACTER SET char_set_name)?
     | INTERVAL (YEAR | DAY) ('(' expression ')')? TO (MONTH | SECOND) ('(' expression ')')?
     | JSON json_type_modifier?
+    | VECTOR '(' (numeric | ASTERISK) (',' (identifier | numeric))* ')'
     | DOMAIN domain_name
     ;
 
@@ -8479,8 +8596,24 @@ non_reserved_keywords_in_23ai
     | APPROXIMATE
     | BLANKLINE
     | CHARS
+    | ACCURACY
+    | COSINE
     | CUSTOM
     | DISPLAY
+    | DISTANCE
+    | DOT
+    | EUCLIDEAN
+    | GRAPH
+    | HAMMING
+    | HNSW
+    | IVF
+    | L2_SQUARED
+    | MANHATTAN
+    | MIXED
+    | NEIGHBOR
+    | OPTIONS
+    | PROPERTIES
+    | TARGET
     | EDGE
     | DESTINATION
     | ENUM
