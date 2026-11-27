@@ -755,6 +755,8 @@ function_spec
         | parallel_enable_clause
         | RESULT_CACHE
         | streaming_clause
+        | SHARD_ENABLE
+        | accessible_by_clause
     )* (AS call_spec)? ';'
     ;
 
@@ -949,10 +951,10 @@ compound_trigger_block
     ;
 
 timing_point_section
-    : bk = BEFORE STATEMENT IS tps_block BEFORE STATEMENT ';'
-    | bk = BEFORE EACH ROW IS tps_block BEFORE EACH ROW ';'
-    | ak = AFTER STATEMENT IS tps_block AFTER STATEMENT ';'
-    | ak = AFTER EACH ROW IS tps_block AFTER EACH ROW ';'
+    : EDITIONABLE? bk = BEFORE STATEMENT IS tps_block BEFORE STATEMENT ';'
+    | EDITIONABLE? bk = BEFORE EACH ROW IS tps_block BEFORE EACH ROW ';'
+    | EDITIONABLE? ak = AFTER STATEMENT IS tps_block AFTER STATEMENT ';'
+    | EDITIONABLE? ak = AFTER EACH ROW IS tps_block AFTER EACH ROW ';'
     ;
 
 non_dml_event
@@ -1079,7 +1081,7 @@ type_definition
 object_type_def
     : invoker_rights_clause? (object_as_part | object_under_part) sqlj_object_type? (
         '(' object_member_spec (',' object_member_spec)* ')'
-    )? modifier_clause*
+    )? element_spec* modifier_clause*
     ;
 
 object_as_part
@@ -2015,6 +2017,7 @@ modify_table_default_attr
 
 lob_default_attr
     : LOB '(' lob_item ')' '(' lob_storage_parameters+ ')'
+    | LOB '(' lob_item ')' '(' allocate_extent_clause ')'
     ;
 
 modify_index_default_attrs
@@ -2857,13 +2860,11 @@ create_java
     ;
 
 create_library
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? LIBRARY (IF NOT EXISTS)? (
-        SHARING '=' (METADATA | NONE)
-    )? plsql_library_source
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? LIBRARY (IF NOT EXISTS)? plsql_library_source
     ;
 
 plsql_library_source
-    : library_name (IS | AS) quoted_string (IN directory_name)? (AGENT quoted_string)? (
+    : library_name (SHARING '=' (METADATA | NONE))? (IS | AS) quoted_string (IN directory_name)? (AGENT quoted_string)? (
         CREDENTIAL credential_name
     )?
     ;
@@ -3686,7 +3687,7 @@ duality_view_definition
 duality_view_element
     : (schema_name '.')? duality_field_name duality_view_annotation* (
         '{' duality_view_field* '}'
-        | '[' duality_view_element (',' duality_view_element)* ']'
+        | '[' (duality_view_element | duality_view_object) (',' (duality_view_element | duality_view_object))* ']'
     )
     ;
 
@@ -4451,7 +4452,16 @@ range_values_list
     ;
 
 list_values_clause
-    : VALUES '(' (literal (',' literal)* | TIMESTAMP literal (',' TIMESTAMP literal)* | DEFAULT) ')'
+    : VALUES '(' list_values_item (',' list_values_item)* ')'
+    ;
+
+list_values_item
+    : literal
+    | TIMESTAMP literal
+    | DATE literal
+    | NULL_
+    | DEFAULT
+    | '(' list_values_item (',' list_values_item)* ')'
     ;
 
 table_partition_description
@@ -5860,7 +5870,7 @@ nested_table_split_part_clause
 truncate_table_partition
     : TRUNCATE (
         (partition_extended_names | subpartition_extended_names) (
-            ',' (partition_extended_names | subpartition_extended_names)
+            ',' (partition_extended_names | subpartition_extended_names | FOR '(' partition_key_value (',' partition_key_value)* ')')
         )*
     ) (
         (DROP ALL? | REUSE)? STORAGE
@@ -6464,7 +6474,7 @@ drop_constraint_clause
         PRIMARY KEY
         | UNIQUE '(' column_name (',' column_name)* ')'
         | CONSTRAINT constraint_name
-    ) CASCADE? ((KEY | DROP) INDEX)? ONLINE?
+    ) CASCADE? ((KEEP | DROP) INDEX)? ONLINE?
     ;
 
 check_constraint
@@ -6701,17 +6711,19 @@ loop_statement
 // Loop Specific Clause
 
 cursor_loop_param
-    : index_name IN REVERSE? lower_bound range_separator = '..' upper_bound (BY expression)?
+    : index_name IN REVERSE? lower_bound range_separator = '..' upper_bound (BY expression)? (
+        ',' lower_bound range_separator = '..' upper_bound (BY expression)?
+    )*
     | index_name IN (INDICES OF (general_element | '(' subquery ')') | VALUES OF general_element)
     | record_name type_spec IN (cursor_name ('(' expressions_? ')')? | '(' select_statement ')')
     | record_name IN (cursor_name ('(' expressions_? ')')? | '(' select_statement ')')
     | record_name IN PAIRS OF '(' (cursor_name | EXECUTE IMMEDIATE expression) ')'
     | index_name (',' index_name)* IN PAIRS OF (
-        cursor_name
+        EXECUTE IMMEDIATE expression
+        | cursor_name
         | '(' select_statement ')'
-        | EXECUTE IMMEDIATE expression
     ) (
-        ',' PAIRS OF (cursor_name | '(' select_statement ')' | EXECUTE IMMEDIATE expression)
+        ',' PAIRS OF (EXECUTE IMMEDIATE expression | cursor_name | '(' select_statement ')')
     )*
     | index_name ',' record_name type_spec IN PAIRS OF '(' (cursor_name | EXECUTE IMMEDIATE expression) ')'
     ;
@@ -6792,7 +6804,7 @@ exception_handler
     ;
 
 trigger_block
-    : (DECLARE declare_spec*)? body
+    : label_declaration? (DECLARE declare_spec*)? body
     ;
 
 tps_block
@@ -7265,7 +7277,9 @@ offset_clause
 
 fetch_clause
     : FETCH APPROXIMATE? (FIRST | NEXT) (expression PERCENT_KEYWORD?)? (ROW | ROWS) (ONLY | WITH TIES) (
-        WITH TARGET ACCURACY expression PERCENT_KEYWORD?
+        WITH TARGET ACCURACY expression PERCENT_KEYWORD? (
+            PARAMETERS '(' vector_index_parameter (',' vector_index_parameter)* ')'
+        )?
     )?
     | FETCH (FIRST | NEXT) expression PARTITIONS BY column_name (
         ',' expression PARTITION BY column_name
@@ -7798,7 +7812,8 @@ model_expression_element
 
 single_column_for_loop
     : FOR column_name (
-        IN '(' expressions_? ')'
+        IN '(' subquery ')'
+        | IN '(' expressions_? ')'
         | (LIKE expression)? FROM fromExpr = expression TO toExpr = expression action_type = (
             INCREMENT
             | DECREMENT
@@ -8105,7 +8120,7 @@ json_handler_missing
     ;
 
 json_handler_mismatch
-    : (CREATE | IGNORE | ERROR | NULL_) ON MISMATCH
+    : (CREATE | IGNORE | ERROR | REPLACE | NULL_) ON MISMATCH
     ;
 
 json_handler_null
@@ -8277,6 +8292,8 @@ other_function
     : over_clause_keyword function_argument_analytic over_clause?
     | /*TODO stantard_function_enabling_using*/ regular_id function_argument_modeling using_clause? over_clause?
     | regular_id function_argument over_clause?
+    | APPROX_COUNT '(' (ASTERISK | expression (',' CHAR_STRING)?) ')'
+    | APPROX_RANK '(' PARTITION BY expressions_ order_by_clause? ')'
     | COUNT '(' (ASTERISK | (DISTINCT | UNIQUE | ALL)? concatenation) ')' over_clause?
     | (CAST | XMLCAST) '(' (MULTISET '(' subquery ')' | concatenation) AS type_spec (REFERENCE | VALUE)? (
         DEFAULT concatenation ON CONVERSION ERROR
@@ -8333,7 +8350,7 @@ other_function
     | TIME CHAR_STRING
     | VECTOR '(' (expression | ASTERISK) (',' (expression | identifier | ASTERISK))* ')'
     | VECTOR_EMBEDDING '(' expression USING expression (',' expression)* (AS identifier)? ')'
-    | FROM_VECTOR '(' expression (RETURNING type_spec)? ')'
+    | FROM_VECTOR '(' expression (RETURNING type_spec (FORMAT (SPARSE | DENSE))?)? ')'
     | VECTOR_SERIALIZE '(' expression (RETURNING type_spec)? ')'
     | TIME_BUCKET '(' expression ',' expression ',' expression (
         ',' time_bucket_start_clause
@@ -8501,7 +8518,7 @@ assignable_element
     ;
 
 collect_order_by_part
-    : ORDER BY concatenation (',' concatenation)*
+    : ORDER BY concatenation (ASC | DESC)? (',' concatenation (ASC | DESC)?)*
     ;
 
 within_or_over_part
@@ -9352,6 +9369,8 @@ non_reserved_keywords_in_18c
 non_reserved_keywords_in_23ai
     : ADD_SET
     | ANY_VALUE
+    | APPROX_COUNT
+    | APPROX_RANK
     | APPROXIMATE
     | BLANKLINE
     | CHAINS
@@ -9390,6 +9409,8 @@ non_reserved_keywords_in_23ai
     | PUNCTUATION
     | RECURSIVELY
     | SENTENCE
+    | SPARSE
+    | DENSE
     | STEP
     | VERTEX
     | WIDECHAR
