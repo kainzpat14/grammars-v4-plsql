@@ -1293,6 +1293,8 @@ alter_session_set_clause
     | CONTAINER '=' cn = id_expression (SERVICE '=' sn = id_expression)?
     | ROW ARCHIVAL VISIBILITY '=' (ACTIVE | ALL)
     | DEFAULT_COLLATION '=' (c = id_expression | NONE)
+    | CONSTRAINTS '=' (DEFAULT | IMMEDIATE | DEFERRED)
+    | ISOLATION_LEVEL '=' (READ COMMITTED | SERIALIZABLE)
     ;
 
 create_sequence
@@ -3004,7 +3006,9 @@ alter_view
             | UNIQUE '(' column_name (',' column_name)* ')'
         )
         | COMPILE
+        | RECOMPILE
         | READ (ONLY | WRITE)
+        | annotations_clause
         | alter_view_editionable?
     )
     ;
@@ -7350,7 +7354,7 @@ start_part
     ;
 
 group_by_clause
-    : GROUP BY (ALL | group_by_elements (',' group_by_elements)*) having_clause?
+    : GROUP BY (ALL | '(' ')' | group_by_elements (',' group_by_elements)*) having_clause?
     | having_clause (GROUP BY (ALL | group_by_elements (',' group_by_elements)*))?
     ;
 
@@ -7452,7 +7456,7 @@ offset_clause
     ;
 
 fetch_clause
-    : FETCH APPROXIMATE? (FIRST | NEXT) (expression PERCENT_KEYWORD?)? (ROW | ROWS) (ONLY | WITH TIES) (
+    : FETCH APPROXIMATE? (FIRST | NEXT) (expression PERCENT_KEYWORD?)? (TO expression)? (ROW | ROWS) (ONLY | WITH TIES) (
         WITH TARGET ACCURACY (expression PERCENT_KEYWORD?)? (
             PARAMETERS '(' vector_index_parameter (',' vector_index_parameter)* ')'
         )?
@@ -8769,7 +8773,7 @@ xml_namespaces_clause
     ;
 
 xml_table_column
-    : xml_column_name (FOR ORDINALITY | type_spec (PATH concatenation)? xml_general_default_part?)
+    : xml_column_name (FOR ORDINALITY | type_spec (REFERENCE | VALUE)? (PATH concatenation)? xml_general_default_part?)
     ;
 
 xml_general_default_part

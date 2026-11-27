@@ -1625,6 +1625,7 @@ RECORDS                        : 'RECORDS';
 RECORDS_PER_BLOCK              : 'RECORDS_PER_BLOCK';
 RECOVERABLE                    : 'RECOVERABLE';
 RECURSIVELY                    : 'RECURSIVELY';
+RECOMPILE                      : 'RECOMPILE';
 RECOVER                        : 'RECOVER';
 RECOVERY                       : 'RECOVERY';
 RECYCLEBIN                     : 'RECYCLEBIN';
