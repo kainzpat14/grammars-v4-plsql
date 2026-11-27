@@ -2547,6 +2547,7 @@ PERCENTILE_CONT : 'PERCENTILE_CONT';
 PERCENTILE_DISC : 'PERCENTILE_DISC';
 RANK            : 'RANK';
 
+AVERAGE_RANK                   : 'AVERAGE_RANK';
 AVG              : 'AVG';
 CORR             : 'CORR';
 COVAR_           : 'COVAR_';
@@ -2629,7 +2630,7 @@ APPROXIMATE_NUM_LIT : FLOAT_FRAGMENT ('E' ('+' | '-')? (FLOAT_FRAGMENT | [0-9]+)
 CHAR_STRING: '\'' (~('\'' | '\r' | '\n') | '\'' '\'' | NEWLINE)* '\'';
 
 // See https://livesql.oracle.com/apex/livesql/file/content_CIREYU9EA54EOKQ7LAMZKRF6P.html
-NQ_CHAR_STRING_PERL: 'N' 'Q' '\'' ~[ \t\r\n] .*? . '\'' {this.IsQQuoteDelimiter()}? -> type(CHAR_STRING);
+NQ_CHAR_STRING_PERL: 'N' 'Q' '\'' '[' ( ~(']' | '\r' | '\n') | ']' ']' )* ']' '\'' -> type(CHAR_STRING);
 CHAR_STRING_PERL: 'Q' '\'' ~[ \t\r\n] .*? . '\'' {this.IsQQuoteDelimiter()}? -> type(CHAR_STRING);
 
 DELIMITED_ID: '"' (~ [\u0000"] | '"' '"')+ '"';

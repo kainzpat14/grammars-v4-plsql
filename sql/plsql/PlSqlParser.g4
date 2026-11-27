@@ -826,7 +826,8 @@ function_body
 
 procedure_body
     : PROCEDURE identifier ('(' parameter (',' parameter)* ')')? (
-        accessible_by_clause
+        invoker_rights_clause
+        | accessible_by_clause
         | PARALLEL_ENABLE
         | DETERMINISTIC
     )* (IS | AS) (DECLARE? seq_of_declare_specs? body | call_spec | EXTERNAL) ';'
@@ -1519,7 +1520,7 @@ analytic_primary
     ;
 
 analytic_function
-    : identifier '(' (analytic_expression (',' analytic_expression)*)? ')' analytic_function_suffix*
+    : (identifier | RANK | DENSE_RANK | AVERAGE_RANK) '(' (analytic_expression (',' analytic_expression)*)? ')' analytic_function_suffix*
     | numeric_function analytic_over_clause
     | within_or_over_clause_keyword function_argument analytic_over_clause
     | (LEAD | LAG | LEAD_DIFF | LAG_DIFF | LEAD_DIFF_PERCENT) function_argument_analytic analytic_over_clause
@@ -1939,7 +1940,8 @@ index_partitioning_values_list
 
 local_partitioned_index
     : LOCAL (
-        on_range_partitioned_table
+        '(' partitioned_table (',' partitioned_table)* ')'
+        | on_range_partitioned_table
         | on_list_partitioned_table
         | on_hash_partitioned_table
         | on_comp_partitioned_table
@@ -1955,7 +1957,7 @@ on_list_partitioned_table
     ;
 
 partitioned_table
-    : PARTITION partition_name? (segment_attributes_clause | key_compression)* (USABLE | UNUSABLE)?
+    : PARTITION partition_name? (segment_attributes_clause | key_compression)* (USABLE | UNUSABLE)? ilm_clause?
     ;
 
 on_hash_partitioned_table
@@ -2832,7 +2834,8 @@ container_clause
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/REVOKE.html
 revoke_statement
     : REVOKE (
-        (revoke_object_privileges | revoke_system_privilege) container_clause?
+        system_privilege (',' system_privilege)* ON SCHEMA schema_name FROM revokee_clause
+        | (revoke_object_privileges | revoke_system_privilege) container_clause?
         | revoke_roles_from_programs
     )
     ;
@@ -2842,7 +2845,7 @@ revoke_system_privilege
     ;
 
 revokee_clause
-    : (id_expression | PUBLIC) (',' (id_expression | PUBLIC))*
+    : (id_expression | PUBLIC | CONNECT | RESOURCE | DBA) (',' (id_expression | PUBLIC | CONNECT | RESOURCE | DBA))*
     ;
 
 revoke_object_privileges
@@ -4516,6 +4519,11 @@ range_partition_desc
             | hash_subparts_by_quantity
         )
     )?
+    | PARTITION partition_name? range_values_clause? '(' (
+        range_subpartition_desc (',' range_subpartition_desc)*
+        | list_subpartition_desc (',' list_subpartition_desc)*
+        | individual_hash_subparts (',' individual_hash_subparts)*
+    ) ')'
     ;
 
 list_partition_desc
@@ -4529,6 +4537,11 @@ list_partition_desc
             | hash_subparts_by_quantity
         )
     )?
+    | PARTITION partition_name? list_values_clause? '(' (
+        range_subpartition_desc (',' range_subpartition_desc)*
+        | list_subpartition_desc (',' list_subpartition_desc)*
+        | individual_hash_subparts (',' individual_hash_subparts)*
+    ) ')'
     ;
 
 subpartition_template
@@ -6874,7 +6887,7 @@ varray_type_def
 // Statements
 
 seq_of_statements
-    : (pragma_declaration* statement (';' | EOF) | label_declaration | selection_directive)+
+    : (label_declaration* (pragma_declaration+ | statement (';' | EOF) | selection_directive))+
     ;
 
 label_declaration
@@ -6884,7 +6897,6 @@ label_declaration
 statement
     : body
     | block
-    | pragma_declaration
     | assignment_statement
     | continue_statement
     | exit_statement
@@ -8437,11 +8449,11 @@ json_transform_returning
 
 // SQL/JSON object constructor: JSON { ... } (23ai).
 json_constructor
-    : JSON '{' (json_constructor_entry (',' json_constructor_entry)*)? '}'
+    : JSON LEFT_CURLY_PAREN (json_constructor_entry (',' json_constructor_entry)*)? RIGHT_CURLY_PAREN
     ;
 
 json_constructor_entry
-    : KEY? CHAR_STRING (IS | ':') json_constructor_value json_constructor_tags?
+    : KEY? CHAR_STRING (IS | ':' | BINDVAR) json_constructor_value json_constructor_tags?
     | UNNEST '(' subquery ')'
     | expression AS FLEX COLUMN
     ;
@@ -8455,7 +8467,7 @@ json_constructor_value
     ;
 
 json_object_constructor
-    : '{' (json_constructor_entry (',' json_constructor_entry)*)? '}'
+    : LEFT_CURLY_PAREN (json_constructor_entry (',' json_constructor_entry)*)? RIGHT_CURLY_PAREN
     ;
 
 json_constructor_tags
@@ -10272,6 +10284,7 @@ non_reserved_keywords_pre12c
     | AUTOMATIC
     | AUTO
     | AVAILABILITY
+    | AVERAGE_RANK
     | AVG
     | BACKUP
     | BASICFILE

@@ -149,4 +149,11 @@ public abstract class PlSqlParserBase extends Parser
         Token lt2 = _input.LT(2);
         return lt1.getType() != PlSqlParser.BULK || lt2.getType() != PlSqlParser.COLLECT;
     }
+
+    /** True when the lookahead token begins on a later line than the previous token. */
+    public boolean isNewlineSeparator() {
+        Token prev = _input.LT(-1);
+        Token next = _input.LT(1);
+        return prev != null && next != null && next.getLine() > prev.getLine();
+    }
 }
