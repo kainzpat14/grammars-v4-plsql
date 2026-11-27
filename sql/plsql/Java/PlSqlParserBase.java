@@ -156,4 +156,5 @@ public abstract class PlSqlParserBase extends Parser
         Token next = _input.LT(1);
         return prev != null && next != null && next.getLine() > prev.getLine();
     }
+
 }

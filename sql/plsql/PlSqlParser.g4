@@ -32,8 +32,20 @@ options {
 
 sql_script
     : (sql_plus_command SEMICOLON?)* (
-        script_unit (terminator script_unit)* terminator?
+        script_units (terminator script_units)* terminator?
     )? EOF
+    ;
+
+script_units
+    : drop_cleanup_pair
+    | script_unit
+    ;
+
+// Two DDL cleanup units occasionally appear on consecutive lines without a
+// semicolon. Keep this at script level, as two statement nodes, and require a
+// real newline; same-line concatenation and SELECT+SELECT remain invalid.
+drop_cleanup_pair
+    : drop_materialized_view {this.isNewlineSeparator()}? drop_table
     ;
 
 // Actions set a flag for the `terminator` predicate: bare '/' is accepted only
@@ -825,23 +837,30 @@ function_body
     ;
 
 procedure_body
+locals [boolean hasInvoker = false, boolean hasDefaultCollation = false,
+        boolean hasAccessible = false, boolean hasParallel = false,
+        boolean hasDeterministic = false]
     : PROCEDURE identifier ('(' parameter (',' parameter)* ')')? (
-        invoker_rights_clause
-        | accessible_by_clause
-        | PARALLEL_ENABLE
-        | DETERMINISTIC
+        {!$hasInvoker}? invoker_rights_clause {$hasInvoker = true;}
+        | {!$hasDefaultCollation}? default_collation_clause {$hasDefaultCollation = true;}
+        | {!$hasAccessible}? accessible_by_clause {$hasAccessible = true;}
+        | {!$hasParallel}? PARALLEL_ENABLE {$hasParallel = true;}
+        | {!$hasDeterministic}? DETERMINISTIC {$hasDeterministic = true;}
     )* (IS | AS) (DECLARE? seq_of_declare_specs? body | call_spec | EXTERNAL) ';'
     ;
 
 create_procedure_body
+locals [boolean hasInvoker = false, boolean hasDefaultCollation = false,
+        boolean hasAccessible = false, boolean hasParallel = false,
+        boolean hasDeterministic = false]
     : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PROCEDURE (IF NOT EXISTS)? procedure_name (
         '(' parameter (',' parameter)* ')'
     )? (SHARING '=' (METADATA | NONE))? (
-        invoker_rights_clause
-        | default_collation_clause
-        | accessible_by_clause
-        | PARALLEL_ENABLE
-        | DETERMINISTIC
+        {!$hasInvoker}? invoker_rights_clause {$hasInvoker = true;}
+        | {!$hasDefaultCollation}? default_collation_clause {$hasDefaultCollation = true;}
+        | {!$hasAccessible}? accessible_by_clause {$hasAccessible = true;}
+        | {!$hasParallel}? PARALLEL_ENABLE {$hasParallel = true;}
+        | {!$hasDeterministic}? DETERMINISTIC {$hasDeterministic = true;}
     )* (IS | AS) (
         DECLARE? seq_of_declare_specs? body
         | call_spec
@@ -1034,7 +1053,8 @@ referencing_element
 // DDLs
 
 drop_type
-    : DROP TYPE BODY? (IF EXISTS)? type_name (FORCE | VALIDATE)?
+    : DROP TYPE BODY (IF EXISTS)? type_name
+    | DROP TYPE (IF EXISTS)? type_name (FORCE | VALIDATE)?
     ;
 
 alter_type
@@ -1107,9 +1127,7 @@ accessible_by_item
 
 // Type body (PL/SQL, has END) — requires semicolon, solidus optional after
 create_type_body
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TYPE type_body (
-        SHARING '=' (METADATA | NONE)
-    )?
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TYPE type_body
     ;
 
 // Create Type Specific Clauses
@@ -1138,7 +1156,7 @@ object_under_part
     ;
 
 nested_table_type_def
-    : TABLE OF ('('? type_spec ')'?)? (NOT NULL_)? (NOT? PERSISTABLE)?
+    : TABLE OF ('(' type_spec ')' | type_spec) (NOT NULL_)? (NOT? PERSISTABLE)?
     ;
 
 sqlj_object_type
@@ -3677,9 +3695,7 @@ unusable_editions_clause
 // Some scripts place two DDL units on consecutive lines without a semicolon.
 // Keep that form narrowly scoped to the corpus' DROP MV + DROP TABLE idiom.
 drop_materialized_view
-    : DROP (MATERIALIZED VIEW | SNAPSHOT) (IF EXISTS)? tableview_name (PRESERVE TABLE)? (
-        DROP TABLE tableview_name PURGE
-    )?
+    : DROP (MATERIALIZED VIEW | SNAPSHOT) (IF EXISTS)? tableview_name (PRESERVE TABLE)?
     ;
 
 drop_materialized_view_log
@@ -4177,7 +4193,6 @@ create_table
         | SHARDED
         | DUPLICATED
         | IMMUTABLE? BLOCKCHAIN
-        | MUTABLE
     | IMMUTABLE
     )? TABLE (IF NOT EXISTS)? (schema_name '.')? table_name (IF NOT EXISTS)? (
         SHARING '=' (METADATA | EXTENDED? DATA | NONE)
@@ -4445,6 +4460,12 @@ hash_partitions
     ;
 
 individual_hash_partitions
+    : '(' PARTITION partition_name? partitioning_storage_clause? (
+        ',' PARTITION partition_name? partitioning_storage_clause?
+    )* ')'
+    ;
+
+composite_individual_hash_partitions
     : '(' PARTITION partition_name? partitioning_storage_clause? subpartition_desc_list? (
         ',' PARTITION partition_name? partitioning_storage_clause? subpartition_desc_list?
     )* ')'
@@ -4492,7 +4513,7 @@ composite_hash_partitions
         | subpartition_by_hash
     ) (
         range_partition_desc (',' range_partition_desc)*
-        | individual_hash_partitions
+        | composite_individual_hash_partitions
         | hash_partitions_by_quantity
     )
     ;
@@ -6887,7 +6908,7 @@ table_indexed_by_part
 
 //https://docs.oracle.com/en/database/oracle/oracle-database/21/lnpls/collection-variable.html#GUID-89A1863C-65A1-40CF-9392-86E9FDC21BE9
 varray_type_def
-    : (VARRAY | VARYING? ARRAY) '(' expression ')' OF ('('? type_spec ')'?) (NOT NULL_)? (NOT? PERSISTABLE)?
+    : (VARRAY | VARYING? ARRAY) '(' expression ')' OF ('(' type_spec ')' | type_spec) (NOT NULL_)? (NOT? PERSISTABLE)?
     ;
 
 // Statements
@@ -6955,7 +6976,7 @@ loop_statement
 // Loop Specific Clause
 
 cursor_loop_param
-    : index_name (IMMUTABLE | MUTABLE type_spec?)? IN REVERSE? lower_bound range_separator = '..' upper_bound (BY expression)? (
+    : index_name (IMMUTABLE | MUTABLE type_spec)? IN REVERSE? lower_bound range_separator = '..' upper_bound (BY expression)? (
         WHILE condition | WHEN condition
     )? (
         ',' lower_bound range_separator = '..' upper_bound (BY expression)?
@@ -8682,7 +8703,7 @@ other_function
     | VECTOR '(' (expression | ASTERISK) (',' (expression | identifier | ASTERISK))* ')'
     | VECTOR_EMBEDDING '(' expression USING expression (',' expression)* (AS identifier)? ')'
     | FROM_VECTOR '(' expression (RETURNING type_spec (FORMAT (SPARSE | DENSE))?)? ')'
-    | VECTOR_SERIALIZE '(' expression (RETURNING type_spec)? (FORMAT (SPARSE | DENSE))? ')'
+    | VECTOR_SERIALIZE '(' expression (RETURNING type_spec (FORMAT (SPARSE | DENSE))?)? ')'
     | TIME_BUCKET '(' expression ',' expression ',' expression (
         ',' time_bucket_start_clause
     )? ')'
@@ -9733,6 +9754,11 @@ non_reserved_keywords_in_18c
 // Oracle 23ai keywords that are not reserved and may still be identifiers.
 non_reserved_keywords_in_23ai
     : ADD_SET
+    | MUTABLE
+    | APPROX
+    | EXACT
+    | MULTIVALUE
+    | RECOMPILE
     | FEATURE_COMPARE
     | SHARD_ENABLE
     | SHARE_OF
