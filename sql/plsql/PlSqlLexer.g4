@@ -1416,6 +1416,7 @@ PURE                           : 'PURE';
 P_LETTER                       : 'P';
 PACKAGE                        : 'PACKAGE';
 PACKAGES                       : 'PACKAGES';
+PAIRS                          : 'PAIRS';
 PARALLEL_ENABLE                : 'PARALLEL_ENABLE';
 PARALLEL_INDEX                 : 'PARALLEL_INDEX';
 PARALLEL                       : 'PARALLEL';

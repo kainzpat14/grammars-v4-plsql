@@ -3030,6 +3030,7 @@ constraint_state
         | (ENABLE | DISABLE)
         | (VALIDATE | NOVALIDATE)
         | (PRECHECK | NOPRECHECK)
+        | exceptions_clause
         | using_index_clause exceptions_clause?
     )+
     ;
@@ -3854,7 +3855,7 @@ vector_index_parameter
 
 merge_partition_selector
     : partition_name (TO partition_name)?
-    | FOR '('? partition_key_value (',' partition_key_value)* ')'?
+    | FOR '(' partition_key_value (',' partition_key_value)* ')'
     ;
 
 comment_on_edition
@@ -4037,7 +4038,7 @@ xmltype_storage
             | '(' lob_parameters ')'
         )?
     )
-    | STORE VARRAYS AS (LOBS | TABLES)
+    | STORE (ALL)? VARRAYS AS (LOBS | TABLES)
     ;
 
 xmlschema_spec
@@ -4087,6 +4088,7 @@ relational_table_properties
 
 relational_table_property
     : immutable_table_clauses
+    | immutable_row_version_clause
     | blockchain_table_clauses
     | json_column_storage_clause
     | DEFAULT COLLATION collation_name
@@ -4101,7 +4103,11 @@ immutable_table_clauses
     ;
 
 immutable_table_no_drop_clause
-    : NO DROP (UNTIL numeric DAYS IDLE)? (WITH ROW VERSION identifier?)?
+    : NO DROP (UNTIL numeric DAYS IDLE)?
+    ;
+
+immutable_row_version_clause
+    : WITH ROW VERSION identifier ('(' column_name ')')? VERSION id_expression
     ;
 
 immutable_table_no_delete_clause
@@ -4314,7 +4320,7 @@ reference_partition_desc
 system_partitioning
     : PARTITION BY SYSTEM (
         PARTITIONS UNSIGNED_INTEGER
-        | '('? reference_partition_desc (',' reference_partition_desc)* ')'?
+        | '(' reference_partition_desc (',' reference_partition_desc)* ')'
     )?
     ;
 
@@ -6248,11 +6254,14 @@ column_definition
     : DOMAIN domain_name '(' column_name (',' column_name)* ')' (
         USING '(' column_name (',' column_name)* ')'
     )?
-    | REF type_name (SCOPE IS tableview_name)? (WITH ROWID)?
+    | column_name REF type_name (SCOPE IS tableview_name)? (WITH ROWID)? inline_constraint*
     | column_name ((datatype | type_name) (COLLATE column_collation_name)? (DOMAIN domain_name)?)? SORT? (
         VISIBLE
         | INVISIBLE
-    )? (DEFAULT (ON NULL_)? expression | identity_clause)? (ENCRYPT encryption_spec)? (
+    )? (
+        DEFAULT (ON NULL_)? (FOR (INSERT ONLY | INSERT AND UPDATE | UPDATE))? expression
+        | identity_clause
+    )? (ENCRYPT encryption_spec)? (
         inline_constraint+
         | inline_ref_constraint
     )? annotations_clause?
@@ -6509,6 +6518,7 @@ pragma_declaration
         | INLINE '(' id1 = identifier ',' expression ')'
         | RESTRICT_REFERENCES '(' (identifier | DEFAULT) (',' identifier)+ ')'
         | DEPRECATE '(' identifier ( ',' CHAR_STRING)? ')'
+        | COVERAGE '(' CHAR_STRING ')'
         | UDF
     ) ';'
     ;
@@ -6614,6 +6624,7 @@ cursor_loop_param
     : index_name IN REVERSE? lower_bound range_separator = '..' upper_bound
     | index_name IN (INDICES OF general_element | VALUES OF general_element)
     | record_name IN (cursor_name ('(' expressions_? ')')? | '(' select_statement ')')
+    | record_name IN PAIRS OF '(' (cursor_name | EXECUTE IMMEDIATE expression) ')'
     ;
 
 //https://docs.oracle.com/en/database/oracle/oracle-database/21/lnpls/FORALL-statement.html#GUID-C45B8241-F9DF-4C93-8577-C840A25963DB
@@ -7168,8 +7179,8 @@ fetch_clause
         WITH TARGET ACCURACY expression PERCENT_KEYWORD?
     )?
     | FETCH (FIRST | NEXT) expression PARTITIONS BY column_name (
-        ',' expression PARTITIONS BY column_name
-    )*
+        ',' expression PARTITION BY column_name
+    )* (',' expression (ROW | ROWS) (ONLY | WITH TIES))?
     ;
 
 for_update_clause
@@ -7704,7 +7715,11 @@ single_column_for_loop
     ;
 
 multi_column_for_loop
-    : FOR paren_column_list IN '(' (subquery | '(' expressions_? ')') ')'
+    : FOR paren_column_list IN '(' (
+        subquery
+        | '(' expressions_? ')'
+        | '(' expressions_ ')' (',' '(' expressions_? ')')*
+    ) ')'
     ;
 
 unary_expression
@@ -7907,7 +7922,7 @@ json_object_content
     ;
 
 json_object_entry
-    : (KEY? expression (VALUE | IS)? expression | expression ':' expression | identifier | tableview_name '.' ASTERISK | ASTERISK) (
+    : (KEY? expression (VALUE | IS)? expression | expression ':' expression | identifier | identifier '.' ASTERISK | ASTERISK) (
         FORMAT JSON
     )?
     ;
@@ -8165,7 +8180,7 @@ other_function
     : over_clause_keyword function_argument_analytic over_clause?
     | /*TODO stantard_function_enabling_using*/ regular_id function_argument_modeling using_clause?
     | COUNT '(' (ASTERISK | (DISTINCT | UNIQUE | ALL)? concatenation) ')' over_clause?
-    | (CAST | XMLCAST) '(' (MULTISET '(' subquery ')' | concatenation) AS type_spec (
+    | (CAST | XMLCAST) '(' (MULTISET '(' subquery ')' | concatenation) AS type_spec (REFERENCE | VALUE)? (
         DEFAULT concatenation ON CONVERSION ERROR
     )? (',' quoted_string (',' quoted_string)?)? ')'
     | COALESCE '(' table_element (',' (numeric | quoted_string))? ')'
@@ -8264,7 +8279,9 @@ prediction_item
     ;
 
 prediction_cost_clause
-    : COST (MODEL AUTO? | '(' expressions_ ')')?
+    : COST (MODEL AUTO? | '(' expressions_ ')')? (
+        VALUES '(' '(' expressions_ ')' (',' '(' expressions_ ')')* ')'
+    )?
     ;
 
 prediction_using_clause
@@ -8826,9 +8843,9 @@ native_datatype_element
     | DOUBLE PRECISION?
     | FLOAT
     | REAL
-    | NCHAR
+    | NCHAR VARYING?
     | LONG RAW?
-    | CHAR
+    | CHAR VARYING?
     | CHARACTER VARYING?
     | VARCHAR2
     | VARCHAR
@@ -9245,6 +9262,7 @@ non_reserved_keywords_in_23ai
     | ENUM
     | NORMALIZE
     | OVERLAP
+    | PAIRS
     | PUNCTUATION
     | RECURSIVELY
     | SENTENCE
