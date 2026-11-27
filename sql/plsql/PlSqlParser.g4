@@ -214,6 +214,7 @@ sql_unit
     | audit_traditional
     | comment_on_column
     | comment_on_edition
+    | comment_on_schema_object
     | comment_on_materialized
     | comment_on_table
     | data_manipulation_language_statements
@@ -563,6 +564,7 @@ create_function_body
         | result_cache_clause
         | PIPELINED
         | DETERMINISTIC
+        | SHARD_ENABLE
     )* (
         ((IS | AS) (DECLARE? seq_of_declare_specs? body | call_spec))
         | aggregate_clause
@@ -1765,7 +1767,7 @@ level_hier_clause
     ;
 
 hier_attrs_clause
-    : HIERARCHICAL ATTRIBUTES '(' hier_attr_clause ')'
+    : HIERARCHICAL ATTRIBUTES '(' hier_attr_clause (',' hier_attr_clause)* ')'
     ;
 
 hier_attr_clause
@@ -2855,7 +2857,9 @@ create_java
     ;
 
 create_library
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? LIBRARY (IF NOT EXISTS)? plsql_library_source
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? LIBRARY (IF NOT EXISTS)? plsql_library_source (
+        SHARING '=' (METADATA | NONE)
+    )?
     ;
 
 plsql_library_source
@@ -3387,7 +3391,7 @@ mv_log_purge_clause
     : PURGE (
         IMMEDIATE (SYNCHRONOUS | ASYNCHRONOUS)?
         | START WITH expression NEXT expression
-        | REPEAT INTERVAL expression
+        | REPEAT INTERVAL expression (DAY | HOUR | MINUTE)
     )
     ;
 
@@ -3804,7 +3808,16 @@ create_property_graph
     ;
 
 property_graph_vertex_table
-    : tableview_name (KEY '(' column_name (',' column_name)* ')')? property_graph_label_clause*
+    : tableview_name (KEY '(' column_name (',' column_name)* ')')? (
+        property_graph_properties
+    )? property_graph_label_clause*
+    ;
+
+property_graph_properties
+    : PROPERTIES (
+        ARE ALL COLUMNS (EXCEPT '(' column_name (',' column_name)* ')')?
+        | '(' column_name (',' column_name)* ')'
+    )
     ;
 
 property_graph_label_clause
@@ -3880,6 +3893,10 @@ comment_on_edition
 
 set_role_statement
     : SET ROLE (NONE | ALL (EXCEPT role_name (',' role_name)*)? | role_name (',' role_name)*)
+    ;
+
+comment_on_schema_object
+    : COMMENT ON (MINING MODEL | OPERATOR | INDEXTYPE) (schema_name '.')? id_expression IS quoted_string
     ;
 
 // --- Oracle 23ai domain objects -------------------------------------------------
@@ -4053,7 +4070,7 @@ xmltype_column_properties
 xmltype_storage
     : STORE AS (
         OBJECT RELATIONAL
-        | (SECUREFILE | BASICFILE)? (CLOB | BINARY XML) (
+        | (SECUREFILE | BASICFILE)? TRANSPORTABLE? (CLOB | BINARY XML) (
             lob_segname ('(' lob_parameters ')')?
             | '(' lob_parameters ')'
         )?
@@ -4147,9 +4164,11 @@ blockchain_row_retention_clause
     ;
 
 blockchain_hash_and_data_format_clause
-    : HASHING USING (SHA2_512_Q | SHA2_512) VERSION (V1_Q | identifier) (
+    : HASHING USING (SHA2_512_Q | SHA2_512) (
         CONFIGURE UNSIGNED_INTEGER SYSTEM CHAINS PER INSTANCE
-    )? (WITH ROW VERSION)?
+    )? (
+        WITH ROW VERSION (AND USER CHAIN identifier ('(' column_name ')')?)?
+    )? VERSION (V1_Q | identifier)
     ;
 
 collation_name
@@ -4456,6 +4475,7 @@ partitioning_storage_clause
         | read_only_clause
         | indexing_clause
         | deferred_segment_creation
+        | LOCATION '(' external_location_spec (',' external_location_spec)* ')'
         | PCTFREE UNSIGNED_INTEGER
         | PCTUSED UNSIGNED_INTEGER
         | INITRANS UNSIGNED_INTEGER
@@ -4496,7 +4516,7 @@ table_compression
 // avoid to match an empty string in
 inmemory_table_clause
     : inmemory_column_clause+
-    | (INMEMORY inmemory_attributes? | NO INMEMORY) inmemory_column_clause*
+    | (INMEMORY inmemory_attributes? | NO INMEMORY) ('(' ALL ')')? inmemory_column_clause*
     ;
 
 inmemory_attributes
@@ -4549,6 +4569,7 @@ storage_clause
         | NEXT next_size = size_clause
         | MINEXTENTS minextents = (UNSIGNED_INTEGER | UNLIMITED)
         | MAXEXTENTS minextents = (UNSIGNED_INTEGER | UNLIMITED)
+        | MAXSIZE (UNLIMITED | size_clause)
         | PCTINCREASE pctincrease = UNSIGNED_INTEGER
         | FREELISTS freelists = UNSIGNED_INTEGER
         | FREELIST GROUPS freelist_groups = UNSIGNED_INTEGER
@@ -5780,7 +5801,7 @@ dependent_table
     ;
 
 modify_table_partition
-    : MODIFY (PARTITION | SUBPARTITION) partition_name modify_table_partition_action+
+    : MODIFY (PARTITION | SUBPARTITION) (partition_name | FOR '(' expressions_ ')') modify_table_partition_action+
     ;
 
 modify_table_partition_action
@@ -5842,7 +5863,7 @@ truncate_table_partition
 exchange_table_partition
     : EXCHANGE (PARTITION | SUBPARTITION) partition_name WITH TABLE tableview_name (
         (INCLUDING | EXCLUDING) INDEXES
-    )? ((WITH | WITHOUT) VALIDATION)? CASCADE? (UPDATE INDEXES)?
+    )? ((WITH | WITHOUT) VALIDATION)? CASCADE? (UPDATE (GLOBAL | LOCAL)? INDEXES)?
     ;
 
 coalesce_table_partition
@@ -6677,8 +6698,12 @@ cursor_loop_param
     | record_name type_spec IN (cursor_name ('(' expressions_? ')')? | '(' select_statement ')')
     | record_name IN (cursor_name ('(' expressions_? ')')? | '(' select_statement ')')
     | record_name IN PAIRS OF '(' (cursor_name | EXECUTE IMMEDIATE expression) ')'
-    | index_name (',' index_name)* IN PAIRS OF (cursor_name | EXECUTE IMMEDIATE expression) (
-        ',' PAIRS OF (cursor_name | EXECUTE IMMEDIATE expression)
+    | index_name (',' index_name)* IN PAIRS OF (
+        cursor_name
+        | '(' select_statement ')'
+        | EXECUTE IMMEDIATE expression
+    ) (
+        ',' PAIRS OF (cursor_name | '(' select_statement ')' | EXECUTE IMMEDIATE expression)
     )*
     | index_name ',' record_name type_spec IN PAIRS OF '(' (cursor_name | EXECUTE IMMEDIATE expression) ')'
     ;
@@ -7394,6 +7419,7 @@ error_logging_reject_part
 
 dml_table_expression_clause
     : table_collection_expression
+    | '(' values_clause ')' (AS? table_alias)? ('(' column_name (',' column_name)* ')')?
     | analytic_view_clause
     | graph_table_clause
     | table_function
@@ -7481,7 +7507,7 @@ row_pattern_measure
 
 row_pattern_rows_clause
     : ONE ROW PER MATCH
-    | ALL ROWS PER MATCH (SHOW | OMIT)? EMPTY_ MATCHES? (WITH UNMATCHED ROWS)?
+    | ALL ROWS PER MATCH ((SHOW | OMIT) EMPTY_ MATCHES)? (WITH UNMATCHED ROWS)?
     ;
 
 row_pattern_after_clause
@@ -7517,6 +7543,7 @@ row_pattern_quantifier
     | PLUS_SIGN BINDVAR?
     | BINDVAR BINDVAR?
     | '{' UNSIGNED_INTEGER (',' UNSIGNED_INTEGER?)? '}' BINDVAR?
+    | '{' ',' UNSIGNED_INTEGER '}' BINDVAR?
     ;
 
 row_pattern_subset_clause
@@ -9392,6 +9419,8 @@ non_reserved_keywords_in_23ai
     | SHA2_512
     | SIGNATURE
     | TIME_BUCKET
+    | TRANSPORTABLE
+    | CHAIN
     | TYPENAME
     | USECASE
     | UNKNOWN
