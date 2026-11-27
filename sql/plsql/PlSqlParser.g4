@@ -832,8 +832,12 @@ procedure_body
 create_procedure_body
     : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PROCEDURE (IF NOT EXISTS)? procedure_name (
         '(' parameter (',' parameter)* ')'
-    )? (SHARING '=' (METADATA | NONE))? invoker_rights_clause? default_collation_clause? accessible_by_clause? (
-        PARALLEL_ENABLE | DETERMINISTIC
+    )? (SHARING '=' (METADATA | NONE))? (
+        invoker_rights_clause
+        | default_collation_clause
+        | accessible_by_clause
+        | PARALLEL_ENABLE
+        | DETERMINISTIC
     )* (IS | AS) (
         DECLARE? seq_of_declare_specs? body
         | call_spec
@@ -1024,7 +1028,7 @@ referencing_element
 // DDLs
 
 drop_type
-    : DROP TYPE (IF EXISTS)? BODY? type_name (FORCE | VALIDATE)?
+    : DROP TYPE BODY? (IF EXISTS)? type_name (FORCE | VALIDATE)?
     ;
 
 alter_type
@@ -1096,7 +1100,7 @@ accessible_by_item
 
 // Type body (PL/SQL, has END) — requires semicolon, solidus optional after
 create_type_body
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TYPE (IF NOT EXISTS)? type_body (
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TYPE BODY? (IF NOT EXISTS)? type_body (
         SHARING '=' (METADATA | NONE)
     )?
     ;
@@ -1122,7 +1126,7 @@ object_under_part
     ;
 
 nested_table_type_def
-    : TABLE OF type_spec (NOT NULL_)?
+    : TABLE OF ('('? type_spec ')'?)? (NOT NULL_)? (NOT? PERSISTABLE)?
     ;
 
 sqlj_object_type
@@ -6993,7 +6997,7 @@ exception_handler
     ;
 
 trigger_block
-    : label_declaration? (DECLARE declare_spec*)? body
+    : label_declaration* (DECLARE declare_spec*)? body
     ;
 
 tps_block
@@ -7518,7 +7522,12 @@ update_set_clause
 column_based_update_set_clause
     : column_name '=' expression
     | paren_column_list '=' subquery
-    | paren_column_list '=' '(' expression (',' expression)* ')'
+    | paren_column_list '=' '(' tuple_update_value (',' tuple_update_value)* ')'
+    ;
+
+tuple_update_value
+    : DEFAULT
+    | expression
     ;
 
 delete_statement
@@ -7841,6 +7850,7 @@ edge_pattern
     | LESS_THAN_OP MINUS_SIGN edge_pattern_bracket? (MINUS_SIGN GREATER_THAN_OP)?
     | LESS_THAN_OP MINUS_SIGN GREATER_THAN_OP
     | LESS_THAN_OP GREATER_THAN_OP
+    | VECTOR_L2_OP
     ;
 
 edge_pattern_bracket
@@ -7982,7 +7992,10 @@ compound_expression
     ;
 
 relational_operator
-    : '='
+    : VECTOR_L2_OP
+    | VECTOR_COSINE_OP
+    | VECTOR_DOT_OP
+    | '='
     | (NOT_EQUAL_OP | '<' '>' | '!' '=' | '^' '=')
     | ('<' | '>') '='?
     ;
@@ -8594,7 +8607,7 @@ other_function
     | VECTOR '(' (expression | ASTERISK) (',' (expression | identifier | ASTERISK))* ')'
     | VECTOR_EMBEDDING '(' expression USING expression (',' expression)* (AS identifier)? ')'
     | FROM_VECTOR '(' expression (RETURNING type_spec (FORMAT (SPARSE | DENSE))?)? ')'
-    | VECTOR_SERIALIZE '(' expression (RETURNING type_spec)? ')'
+    | VECTOR_SERIALIZE '(' expression (RETURNING type_spec)? (FORMAT (SPARSE | DENSE))? ')'
     | TIME_BUCKET '(' expression ',' expression ',' expression (
         ',' time_bucket_start_clause
     )? ')'
