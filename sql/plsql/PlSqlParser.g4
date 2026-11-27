@@ -584,9 +584,10 @@ parallel_enable_clause
     ;
 
 partition_by_clause
-    : '(' PARTITION expression BY (ANY | (HASH | RANGE | LIST) paren_column_list) (
-        ORDER BY '(' column_name (',' column_name)* ')'
-    )? streaming_clause? ')'
+    : '(' PARTITION expression BY (
+        ANY (CLUSTER BY '(' column_name (',' column_name)* ')')?
+        | (HASH | RANGE | LIST) paren_column_list
+    ) (ORDER BY '(' column_name (',' column_name)* ')')? streaming_clause? ')'
     ;
 
 result_cache_clause
@@ -706,7 +707,7 @@ drop_package
     ;
 
 alter_package
-    : ALTER PACKAGE (IF EXISTS)? package_name COMPILE DEBUG? (PACKAGE | BODY | SPECIFICATION)? compiler_parameters_clause* (
+    : ALTER PACKAGE (IF EXISTS)? (schema_object_name '.')? package_name COMPILE DEBUG? (PACKAGE | BODY | SPECIFICATION)? compiler_parameters_clause* (
         REUSE SETTINGS
     )?
     ;
@@ -1966,6 +1967,7 @@ alter_index_ops_set2
     | COALESCE
     | monitoring_nomonitoring USAGE
     | UPDATE BLOCK REFERENCES
+    | annotations_clause
     | ilm_clause
     | alter_index_partitioning
     ;
@@ -3743,7 +3745,7 @@ duality_annotation_scalar
 
 duality_view_field
     : duality_field_name ':' duality_view_value
-    | duality_field_name duality_view_element
+    | duality_field_name (duality_view_element | duality_view_object)
     | duality_field_name
     ;
 
@@ -3991,6 +3993,8 @@ create_cluster
         | TABLESPACE tablespace
         | INDEX
         | (SINGLE TABLE)? HASHKEYS UNSIGNED_INTEGER (HASH IS expression)?
+        | HASH IS expression
+        | SIZE size_clause
     )* parallel_clause? (ROWDEPENDENCIES | NOROWDEPENDENCIES)? (CACHE | NOCACHE)?
     ;
 
@@ -4547,6 +4551,7 @@ table_compression
 inmemory_table_clause
     : inmemory_column_clause+
     | (INMEMORY inmemory_attributes? | NO INMEMORY) ('(' ALL ')')? inmemory_column_clause*
+    | INMEMORY SPATIAL '(' column_name (',' column_name)* ')'
     ;
 
 inmemory_attributes
@@ -5005,7 +5010,7 @@ including_contents_clause
     ;
 
 drop_view
-    : DROP VIEW (IF EXISTS)? tableview_name (IF EXISTS)? (CASCADE CONSTRAINT)?
+    : DROP VIEW (IF EXISTS)? tableview_name (IF EXISTS)? (CASCADE (CONSTRAINT | CONSTRAINTS))?
     ;
 
 comment_on_column
@@ -5037,7 +5042,9 @@ create_synonym
     : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PUBLIC SYNONYM (IF NOT EXISTS)? synonym_name FOR (schema_name PERIOD)? schema_object_name (
         AT_SIGN link_name
     )?
-    | CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? SYNONYM (IF NOT EXISTS)? (schema_name PERIOD)? synonym_name FOR (schema_name PERIOD)? schema_object_name (
+    | CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? SYNONYM (IF NOT EXISTS)? (schema_name PERIOD)? synonym_name (
+        SHARING '=' (METADATA | NONE)
+    )? FOR (schema_name PERIOD)? schema_object_name (
         AT_SIGN (schema_name PERIOD)? link_name
     )?
     ;
@@ -5734,6 +5741,9 @@ alter_mapping_table_op
 
 alter_table_action
     : alter_table_properties
+    | DROP CLUSTERING
+    | NOT? FOR STAGING
+    | MODIFY CLUSTERING (yes_no? ON LOAD | yes_no? ON DATA MOVEMENT)
     | (COLUMN)? column_name IS OF TYPE '(' ONLY? type_name ')'
     | alter_external_table_op+
     | PCTTHRESHOLD UNSIGNED_INTEGER
@@ -5863,7 +5873,7 @@ modify_table_partition_action
 
 split_table_partition
     : SPLIT (partition_extended_names | subpartition_extended_names) (
-        AT '(' literal (',' literal)* ')'
+        AT '(' (literal | DATE literal | TIMESTAMP literal) (',' (literal | DATE literal | TIMESTAMP literal))* ')'
         | VALUES '(' expressions_ ')'
     )? INTO '(' (
         range_partition_desc (',' range_partition_desc)*
@@ -5881,8 +5891,8 @@ split_table_partition
     ;
 
 nested_table_split_part_clause
-    : NESTED TABLE column_name INTO '(' (PARTITION | SUBPARTITION) partition_name (
-        ',' (PARTITION | SUBPARTITION) partition_name
+    : NESTED TABLE column_name INTO '(' (PARTITION | SUBPARTITION) partition_name table_partition_description? (
+        ',' (PARTITION | SUBPARTITION) partition_name table_partition_description?
     )* ')'
     ;
 
@@ -5903,7 +5913,7 @@ exchange_table_partition
     ;
 
 coalesce_table_partition
-    : COALESCE PARTITION parallel_clause? (allow_or_disallow CLUSTERING)?
+    : COALESCE PARTITION (parallel_clause | update_index_clauses | allow_or_disallow CLUSTERING | ONLINE)*
     ;
 
 alter_interval_partition
@@ -6371,6 +6381,7 @@ column_definition
     )? (
         DEFAULT (ON NULL_)? (FOR (INSERT ONLY | INSERT AND UPDATE | UPDATE))? expression
         | identity_clause
+        | virtual_column_expression (VIRTUAL | MATERIALIZED)?
     )? (ENCRYPT encryption_spec)? (
         inline_constraint+
         | inline_ref_constraint
@@ -9451,6 +9462,8 @@ non_reserved_keywords_in_23ai
     | SENTENCE
     | SPARSE
     | DENSE
+    | SPATIAL
+    | STAGING
     | STEP
     | VERTEX
     | WIDECHAR
