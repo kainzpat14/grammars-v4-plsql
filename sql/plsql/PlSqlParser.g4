@@ -1940,7 +1940,7 @@ indextype
 
 //https://docs.oracle.com/cd/E11882_01/server.112/e41084/statements_1010.htm#SQLRF00805
 alter_index
-    : ALTER INDEX index_name (alter_index_ops_set1 | alter_index_ops_set2)
+    : ALTER INDEX index_name (alter_index_ops_set1 | alter_index_ops_set2) annotations_clause?
     ;
 
 alter_index_ops_set1
@@ -1960,7 +1960,7 @@ alter_index_ops_set2
     | PARAMETERS '(' odci_parameters ')'
     | COMPILE
     | enable_or_disable
-    | UNUSABLE
+    | UNUSABLE ((DEFERRED | IMMEDIATE) INVALIDATION)? ONLINE?
     | visible_or_invisible
     | RENAME TO new_index_name
     | COALESCE
@@ -2046,7 +2046,7 @@ add_hash_index_partition
     ;
 
 coalesce_index_partition
-    : COALESCE (PARTITION parallel_clause? | CLEANUP | parallel_clause)?
+    : COALESCE (PARTITION parallel_clause? | CLEANUP ONLY? | parallel_clause)?
     ;
 
 modify_index_partition
@@ -2511,7 +2511,7 @@ using_statistics_type
     ;
 
 statistics_type_name
-    : regular_id
+    : (schema_name '.')? id_expression
     ;
 
 default_cost_clause
@@ -2976,7 +2976,7 @@ alter_view_editionable
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-VIEW.html
 create_view
-    : CREATE (OR REPLACE)? (NO? FORCE)? editioning_clause? VIEW (schema_name '.')? v = id_expression (
+    : CREATE (OR REPLACE)? (NO? FORCE)? editioning_clause? VIEW (IF NOT EXISTS)? (schema_name '.')? v = id_expression (
         IF NOT EXISTS
     )? (SHARING '=' (METADATA | EXTENDED? DATA | NONE))? view_options? (
         DEFAULT COLLATION cn = id_expression
@@ -3389,7 +3389,7 @@ create_materialized_view_log
             | logging_clause
             | (CACHE | NOCACHE)
         )+
-    )? parallel_clause? mv_log_purge_clause? (SHARING '=' (METADATA | NONE))? (
+    )? parallel_clause? new_values_clause? mv_log_purge_clause? (SHARING '=' (METADATA | NONE))? (
         PARTITION BY (RANGE | LIST | HASH) '(' column_name (',' column_name)* ')' (
             PARTITION partition_name range_values_clause?
         )?
@@ -3898,7 +3898,7 @@ vector_index_parameters
     ;
 
 vector_index_parameter
-    : identifier (identifier | numeric | CHAR_STRING)?
+    : identifier (identifier | numeric | CHAR_STRING)*
     ;
 
 merge_partition_selector
@@ -4163,7 +4163,7 @@ immutable_table_no_drop_clause
     ;
 
 immutable_row_version_clause
-    : WITH ROW VERSION identifier ('(' column_name ')')? VERSION id_expression
+    : WITH ROW VERSION identifier ('(' column_name (',' column_name)* ')')? VERSION id_expression
     ;
 
 immutable_table_no_delete_clause
@@ -4228,7 +4228,7 @@ indexing_clause
     ;
 
 attribute_clustering_clause
-    : CLUSTERING clustering_join? cluster_clause (yes_no? ON LOAD)? (yes_no? ON DATA MOVEMENT)? zonemap_clause?
+    : CLUSTERING clustering_join? cluster_clause (yes_no? ON LOAD)? (yes_no? ON DATA MOVEMENT)? (yes_no ON MODIFY)? zonemap_clause?
     ;
 
 clustering_join
@@ -4444,11 +4444,11 @@ subpartition_name
     ;
 
 range_subpartition_desc
-    : SUBPARTITION subpartition_name? range_values_clause partitioning_storage_clause?
+    : SUBPARTITION subpartition_name? range_values_clause partitioning_storage_clause? (UPDATE INDEXES)?
     ;
 
 list_subpartition_desc
-    : SUBPARTITION subpartition_name? list_values_clause partitioning_storage_clause?
+    : SUBPARTITION subpartition_name? list_values_clause partitioning_storage_clause? (UPDATE INDEXES)?
     ;
 
 individual_hash_subparts
@@ -5005,7 +5005,7 @@ including_contents_clause
     ;
 
 drop_view
-    : DROP VIEW tableview_name (IF EXISTS)? (CASCADE CONSTRAINT)?
+    : DROP VIEW (IF EXISTS)? tableview_name (IF EXISTS)? (CASCADE CONSTRAINT)?
     ;
 
 comment_on_column
@@ -5034,10 +5034,10 @@ alter_synonym
 
 create_synonym
     // Synonym's schema cannot be specified for public synonyms
-    : CREATE (OR REPLACE)? PUBLIC SYNONYM (IF NOT EXISTS)? synonym_name FOR (schema_name PERIOD)? schema_object_name (
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PUBLIC SYNONYM (IF NOT EXISTS)? synonym_name FOR (schema_name PERIOD)? schema_object_name (
         AT_SIGN link_name
     )?
-    | CREATE (OR REPLACE)? SYNONYM (IF NOT EXISTS)? (schema_name PERIOD)? synonym_name FOR (schema_name PERIOD)? schema_object_name (
+    | CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? SYNONYM (IF NOT EXISTS)? (schema_name PERIOD)? synonym_name FOR (schema_name PERIOD)? schema_object_name (
         AT_SIGN (schema_name PERIOD)? link_name
     )?
     ;
@@ -5734,6 +5734,7 @@ alter_mapping_table_op
 
 alter_table_action
     : alter_table_properties
+    | (COLUMN)? column_name IS OF TYPE '(' ONLY? type_name ')'
     | alter_external_table_op+
     | PCTTHRESHOLD UNSIGNED_INTEGER
     | MAPPING TABLE alter_mapping_table_op
@@ -5985,6 +5986,7 @@ alter_table_properties_1
         | result_cache_clause
         | TEXT '(' column_name (',' column_name)* ')'
         | SET STORE IN '(' tablespace (',' tablespace)* ')'
+        | SET PARTITIONING (AUTOMATIC | MANUAL)
         | upgrade_table_clause
         | records_per_block_clause
         | parallel_clause
@@ -7774,7 +7776,13 @@ multiset_expression
 relational_expression
     : relational_expression relational_operator relational_expression
     | relational_expression NOT? IN in_elements
-    | compound_expression IS NOT? JSON json_type_modifier? ((ALLOW | DISALLOW) SCALARS)?
+    | compound_expression IS NOT? JSON (
+        json_type_modifier
+        | VALUE
+        | OBJECT
+        | ARRAY
+        | SCALAR (NUMBER)?
+    )? ((ALLOW | DISALLOW) SCALARS)?
     | compound_expression IS NOT? (TRUE | FALSE | UNKNOWN)
     | compound_expression
     ;
@@ -8012,7 +8020,7 @@ json_function
         WITH UNIQUE KEYS
     )? ')'
     | JSON_QUERY '(' expression (FORMAT JSON)? ',' CHAR_STRING json_query_returning_clause json_query_wrapper_clause? json_query_on_error_clause?
-        json_query_on_empty_clause? ')'
+        json_query_on_empty_clause? json_query_on_mismatch_clause? ')'
     | JSON_SERIALIZE '(' expression json_return_clause? PRETTY? ASCII? ORDERED? TRUNCATE? json_on_error_clause? ')'
     | JSON_TRANSFORM '(' expression ',' json_transform_op (',' json_transform_op)* json_transform_returning? ')'
     | JSON_VALUE '(' expression (FORMAT JSON)? (
@@ -8255,6 +8263,10 @@ json_query_on_error_clause
 
 json_query_on_empty_clause
     : (ERROR | NULL_ | EMPTY_ | EMPTY_ ARRAY | EMPTY_ OBJECT)? ON EMPTY_
+    ;
+
+json_query_on_mismatch_clause
+    : (ERROR | NULL_) ON MISMATCH
     ;
 
 json_value_return_clause
@@ -8947,6 +8959,7 @@ argument
         FOR index_name IN lower_bound range_separator = '..' upper_bound (INDEX expression)?
         | expression
     ) '=' '>' expression
+    | identifier datatype
     | ASTERISK
     ;
 
@@ -9431,6 +9444,7 @@ non_reserved_keywords_in_23ai
     | ENUM
     | NORMALIZE
     | OVERLAP
+    | PARTITIONING
     | PAIRS
     | PUNCTUATION
     | RECURSIVELY

@@ -1444,6 +1444,7 @@ PARTIAL                        : 'PARTIAL';
 PARTIAL_ROLLUP_PUSHDOWN        : 'PARTIAL_ROLLUP_PUSHDOWN';
 PARTITION_HASH                 : 'PARTITION_HASH';
 PARTITION_LIST                 : 'PARTITION_LIST';
+PARTITIONING                   : 'PARTITIONING';
 PARTITION                      : 'PARTITION';
 PARTITION_RANGE                : 'PARTITION_RANGE';
 PARTITIONS                     : 'PARTITIONS';
