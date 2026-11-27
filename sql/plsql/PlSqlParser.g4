@@ -1929,7 +1929,7 @@ index_subpartition_clause
     ;
 
 index_subpartition_subclause
-    : SUBPARTITION subpartition_name? (TABLESPACE tablespace)? key_compression? UNUSABLE?
+    : SUBPARTITION subpartition_name? (TABLESPACE tablespace)? key_compression? (USABLE | UNUSABLE)?
     ;
 
 odci_parameters
@@ -2861,8 +2861,8 @@ drop_library
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-JAVA.html
 create_java
-    : CREATE (OR REPLACE)? (AND (RESOLVE | COMPILE))? NOFORCE? JAVA (IF NOT EXISTS)? (
-        (SOURCE | RESOURCE) NAMED (schema_name '.')? pn = id_expression
+    : CREATE (OR REPLACE)? (AND (RESOLVE | COMPILE))? NOFORCE? JAVA (
+        (IF NOT EXISTS)? (SOURCE | RESOURCE) (IF NOT EXISTS)? NAMED (schema_name '.')? pn = id_expression
         | CLASS (SCHEMA id_expression)?
     ) (SHARING '=' (METADATA | NONE))? invoker_rights_clause? (
         RESOLVER '(' ('(' CHAR_STRING ','? (sn = id_expression | '-') ')')+ ')'
@@ -2872,7 +2872,7 @@ create_java
             | (CLOB | BLOB | BFILE) subquery
             | CHAR_STRING
         )
-        | AS CHAR_STRING
+        | AS (CHAR_STRING | java_source_body)
     )
     ;
 
@@ -3671,6 +3671,10 @@ create_mle_module
 // JavaScript source is an embedded language; consume its raw tokens to the end
 // of the script unit (the driver requires the enclosing statement to reach EOF).
 mle_module_source
+    : ({!this.isMleStatementStart()}? ~EOF)*
+    ;
+
+java_source_body
     : ({!this.isMleStatementStart()}? ~EOF)*
     ;
 
@@ -5728,7 +5732,7 @@ alter_table
     ;
 
 alter_table_body
-    : alter_table_action enable_disable_clauses?
+    : alter_table_action+ enable_disable_clauses?
     | enable_disable_clauses
     ;
 
@@ -6105,6 +6109,7 @@ index_attributes
         | visible_or_invisible
         | INDEXING (FULL | PARTIAL)
         | parallel_clause
+        | annotations_clause
     )+
     ;
 
@@ -6549,7 +6554,7 @@ on_delete_clause
 // Anonymous PL/SQL code block
 
 anonymous_block
-    : (DECLARE seq_of_declare_specs?)? BEGIN seq_of_statements (EXCEPTION exception_handler+)? END
+    : label_declaration? (DECLARE seq_of_declare_specs?)? BEGIN seq_of_statements (EXCEPTION exception_handler+)? END
     ;
 
 // Common DDL Clauses
