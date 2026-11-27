@@ -699,7 +699,7 @@ drop_lockdown_profile
 // Package DDLs
 
 drop_package
-    : DROP PACKAGE (IF EXISTS)? BODY? (schema_object_name '.')? package_name
+    : DROP PACKAGE BODY? (IF EXISTS)? (schema_object_name '.')? package_name
     ;
 
 alter_package
@@ -1806,7 +1806,7 @@ table_index_clause
 bitmap_join_index_clause
     : tableview_name '(' (tableview_name | table_alias)? column_name (ASC | DESC)? (
         ',' (tableview_name | table_alias)? column_name (ASC | DESC)?
-    )* ')' FROM tableview_name table_alias (',' tableview_name table_alias)* where_clause local_partitioned_index? index_attributes?
+    )* ')' FROM tableview_name table_alias? (',' tableview_name table_alias?)* where_clause local_partitioned_index? index_attributes?
     ;
 
 index_expr
@@ -2982,9 +2982,9 @@ view_alias_constraint
 
 object_view_clause
     : OF (schema_name '.')? tn = id_expression (
-        WITH OBJECT (IDENTIFIER | ID) (DEFAULT | '(' REGULAR_ID (',' REGULAR_ID)* ')')
+        WITH OBJECT (IDENTIFIER | ID) (DEFAULT | '(' id_expression (',' id_expression)* ')')
         | UNDER (schema_name '.')? sv = id_expression
-    ) ('(' (','? (out_of_line_constraint | REGULAR_ID inline_constraint))+ ')')*
+    ) ('(' (','? (out_of_line_constraint | id_expression inline_constraint))+ ')')*
     ;
 
 inline_constraint
@@ -4960,7 +4960,7 @@ create_synonym
     : CREATE (OR REPLACE)? PUBLIC SYNONYM (IF NOT EXISTS)? synonym_name FOR (schema_name PERIOD)? schema_object_name (
         AT_SIGN link_name
     )?
-    | CREATE (OR REPLACE)? SYNONYM (schema_name PERIOD)? synonym_name FOR (schema_name PERIOD)? schema_object_name (
+    | CREATE (OR REPLACE)? SYNONYM (IF NOT EXISTS)? (schema_name PERIOD)? synonym_name FOR (schema_name PERIOD)? schema_object_name (
         AT_SIGN (schema_name PERIOD)? link_name
     )?
     ;
@@ -5639,6 +5639,7 @@ alter_table_body
 
 alter_table_action
     : alter_table_properties
+    | ADD attribute_clustering_clause
     | overflow_alter_clause
     | modify_opaque_type_clause
     | rename_lob_clause
@@ -7215,6 +7216,7 @@ insert_statement
 
 single_table_insert
     : insert_into_clause (values_clause static_returning_clause? | select_statement) error_logging_clause?
+    | insert_into_clause SET update_set_clause where_clause? static_returning_clause? error_logging_clause?
     ;
 
 multi_table_insert
@@ -8179,6 +8181,7 @@ other_function
     | (FIRST_VALUE | LAST_VALUE) function_argument_analytic respect_or_ignore_nulls? over_clause
     | (LEAD | LAG) function_argument_analytic respect_or_ignore_nulls? over_clause
     | standard_prediction_function_keyword '(' prediction_arguments ')' over_clause?
+    | mining_function '(' mining_arguments ')' over_clause?
     | (TO_BINARY_DOUBLE | TO_BINARY_FLOAT | TO_NUMBER | TO_TIMESTAMP | TO_TIMESTAMP_TZ) '(' concatenation (
         DEFAULT concatenation ON CONVERSION ERROR
     )? (',' quoted_string (',' quoted_string)?)? ')'
@@ -8217,6 +8220,22 @@ other_function
 
 time_bucket_start_clause
     : (START | END) (LAST DAY OF MONTH)? (ON OVERFLOW_ ERROR)?
+    ;
+
+mining_function
+    : (CLUSTER_DETAILS | FEATURE_DETAILS | FEATURE_VALUE | CLUSTER_ID | FEATURE_SET)
+    ;
+
+mining_arguments
+    : (INTO numeric | expression) (',' expression)* (ABS | ASC | DESC)? mining_using_clause
+    ;
+
+mining_using_clause
+    : USING (ASTERISK | mining_using_item (',' mining_using_item)*)
+    ;
+
+mining_using_item
+    : expression (AS? identifier)?
     ;
 
 prediction_arguments
