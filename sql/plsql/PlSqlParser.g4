@@ -4237,6 +4237,7 @@ hash_partitions
     : PARTITION BY HASH '(' column_name (',' column_name)* ')' (
         individual_hash_partitions
         | hash_partitions_by_quantity
+        | subpartition_by_hash PARTITIONS UNSIGNED_INTEGER
     )
     ;
 
@@ -6587,6 +6588,7 @@ loop_statement
 
 cursor_loop_param
     : index_name IN REVERSE? lower_bound range_separator = '..' upper_bound
+    | index_name IN (INDICES OF general_element | VALUES OF general_element)
     | record_name IN (cursor_name ('(' expressions_? ')')? | '(' select_statement ')')
     ;
 
@@ -7829,7 +7831,7 @@ standard_function
 // References: Oracle SQL Language Reference, 23ai, "SQL/JSON Function ..." entries.
 json_function
     : JSON_ARRAY '(' (
-        select_only_statement
+        select_only_statement json_on_null_clause? json_return_clause? STRICT?
         | json_array_element (',' json_array_element)* json_on_null_clause? json_return_clause? STRICT?
     ) ')'
     | JSON_ARRAYAGG '(' expression (FORMAT JSON)? order_by_clause? json_on_null_clause? json_return_clause? STRICT? ')'
@@ -9180,6 +9182,7 @@ non_reserved_keywords_in_23ai
     | GRAPH
     | HAMMING
     | HNSW
+    | ID
     | IMPORTS
     | IVF
     | L2_SQUARED
