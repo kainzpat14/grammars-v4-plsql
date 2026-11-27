@@ -70,6 +70,7 @@ AGENT                          : 'AGENT';
 AGGREGATE                      : 'AGGREGATE';
 APPROX_COUNT                   : 'APPROX_COUNT';
 APPROX_MEDIAN                  : 'APPROX_MEDIAN';
+APPROX_PERCENTILE_DETAIL       : 'APPROX_PERCENTILE_DETAIL';
 APPROX_PERCENTILE              : 'APPROX_PERCENTILE';
 APPROX_RANK                    : 'APPROX_RANK';
 APPROX_SUM                     : 'APPROX_SUM';

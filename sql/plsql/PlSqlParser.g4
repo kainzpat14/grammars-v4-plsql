@@ -2058,6 +2058,7 @@ modify_index_partition
         modify_index_partitions_ops+
         | PARAMETERS '(' odci_parameters ')'
         | COALESCE parallel_clause?
+        | CLEANUP (ONLY)?
         | UPDATE BLOCK REFERENCES
         | UNUSABLE ((DEFERRED | IMMEDIATE) INVALIDATION)? ONLINE?
     )
@@ -3292,7 +3293,7 @@ parallel_instances_clause
     ;
 
 alter_materialized_view
-    : ALTER MATERIALIZED VIEW (IF EXISTS)? tableview_name (
+    : ALTER (MATERIALIZED VIEW | SNAPSHOT) (IF EXISTS)? tableview_name (
         alter_table_partitioning
         | physical_attributes_clause
         | modify_mv_column_clause
@@ -3311,7 +3312,7 @@ alter_materialized_view
         | deallocate_unused_clause
         | shrink_clause
         | annotations_clause
-        | EVALUATE USING (CURRENT EDITION | NULL_ EDITION)
+        | EVALUATE USING (CURRENT EDITION | NULL_ EDITION | EDITION id_expression)
         | (cache_or_nocache)
     )? alter_iot_clauses? (USING INDEX physical_attributes_clause)? annotations_clause? (USING INDEX physical_attributes_clause)? alter_mv_option1? (
         enable_or_disable QUERY REWRITE unusable_editions_clause?
@@ -3610,7 +3611,7 @@ drop_materialized_view_log
     ;
 
 create_context
-    : CREATE (OR REPLACE)? CONTEXT oracle_namespace USING (schema_object_name '.')? package_name (
+    : CREATE (OR REPLACE)? CONTEXT oracle_namespace (SHARING '=' (METADATA | NONE))? USING (schema_object_name '.')? package_name (
         INITIALIZED (EXTERNALLY | GLOBALLY)
         | ACCESSED GLOBALLY
     )?
@@ -3971,7 +3972,7 @@ domain_attribute
     | NOT NULL_
     | NULL_
     | STRICT
-    | CHECK '(' expression ')'
+    | (CONSTRAINT constraint_name)? CHECK '(' expression ')'
     | DISPLAY expression
     | ORDER expression
     | annotations_clause
@@ -4443,7 +4444,7 @@ subpartition_by_range
     ;
 
 subpartition_by_list
-    : SUBPARTITION BY LIST '(' column_name ')' subpartition_template?
+    : SUBPARTITION BY LIST '(' column_name (',' column_name)* ')' subpartition_template?
     ;
 
 subpartition_by_hash
@@ -5739,7 +5740,11 @@ alter_external_table_op
     | LOCATION '(' external_location_spec (',' external_location_spec)* ')'
     | PROJECT COLUMN (ALL | REFERENCED)
     | REJECT LIMIT (UNSIGNED_INTEGER | UNLIMITED)
-    | ACCESS PARAMETERS (USING CLOB select_only_statement | '(' CHAR_STRING ')' | '(' FIELDS external_table_data_format (',' FIELDS external_table_data_format)* ')')
+    | ACCESS PARAMETERS (
+        USING CLOB select_only_statement
+        | '(' CHAR_STRING ')'
+        | '(' external_table_data_format+ ')'
+    )
     ;
 
 external_location_spec
@@ -5754,6 +5759,7 @@ alter_mapping_table_op
 
 alter_table_action
     : alter_table_properties
+    | json_column_storage_clause
     | DROP CLUSTERING
     | NOT? FOR STAGING
     | MODIFY CLUSTERING (yes_no? ON LOAD | yes_no? ON DATA MOVEMENT)
@@ -7098,7 +7104,7 @@ add_calc_meas_clause
     ;
 
 subquery
-    : with_clause? subquery_basic_elements subquery_operation_part*
+    : with_clause? subquery_basic_elements subquery_operation_part* subquery_restriction_clause?
     ;
 
 // A subquery that must not start with (or contain, parenthesized) a WITH clause.
@@ -7151,7 +7157,7 @@ table_ref
     ;
 
 table_ref_aux
-    : table_ref_aux_internal flashback_query_clause* ({this.isNotStartOfJoin()}? table_alias)?
+    : table_ref_aux_internal flashback_query_clause* ({this.isNotStartOfJoin()}? table_alias)? duality_view_tags?
     ;
 
 table_ref_aux_internal
@@ -7363,7 +7369,7 @@ for_update_options
     ;
 
 update_statement
-    : UPDATE general_table_ref update_set_clause (from_clause | using_clause)? where_clause? static_returning_clause? error_logging_clause? order_by_clause?
+    : UPDATE general_table_ref update_set_clause (from_clause | USING table_ref_list)? where_clause? static_returning_clause? error_logging_clause? order_by_clause?
     ;
 
 // Update Specific Clauses
@@ -7397,6 +7403,7 @@ single_table_insert
 
 multi_table_insert
     : (ALL multi_table_element+ | conditional_insert_clause) select_statement
+    | (ALL multi_table_element+ | conditional_insert_clause)? update_set_clause
     ;
 
 multi_table_element
@@ -8057,7 +8064,7 @@ json_function
     | JSON_OBJECTAGG '(' KEY? expression (FORMAT JSON)? VALUE expression (FORMAT JSON)? json_on_null_clause? json_return_clause? STRICT? (
         WITH UNIQUE KEYS
     )? ')'
-    | JSON_QUERY '(' expression (FORMAT JSON)? ',' CHAR_STRING json_query_returning_clause json_query_wrapper_clause? (
+    | JSON_QUERY '(' expression (FORMAT JSON)? ',' CHAR_STRING xml_passing_clause? json_query_returning_clause json_query_wrapper_clause? (
         ((KEEP | OMIT) QUOTES (ON SCALAR STRING)?)?
     ) json_query_on_error_clause? json_query_on_empty_clause? json_query_on_mismatch_clause? ')'
     | JSON_SERIALIZE '(' expression json_return_clause? PRETTY? ASCII? ORDERED? TRUNCATE? json_on_error_clause? ')'
@@ -8316,7 +8323,7 @@ json_value_return_type
     : VARCHAR2 ('(' UNSIGNED_INTEGER ( BYTE | CHAR)? ')')? TRUNCATE?
     | CLOB
     | DATE
-    | NUMBER ('(' INTEGER (',' INTEGER)? ')')?
+    | NUMBER ('(' INTEGER (',' INTEGER)? ')')? ((ALLOW | DISALLOW) BOOLEAN (TO NUMBER (CONVERSION)?)?)?
     | TIMESTAMP (WITH TIME ZONE)?
     | DATE (PRESERVE TIME)?
     | SDO_GEOMETRY
@@ -8333,7 +8340,15 @@ json_value_on_empty_clause
     ;
 
 json_value_on_mismatch_clause
-    : (IGNORE | ERROR | NULL_) ON MISMATCH ('(' MISSING DATA | EXTRA DATA | TYPE ERROR ')')?
+    : (IGNORE | ERROR | NULL_) ON MISMATCH (
+        '(' mismatch_data_kind (',' mismatch_data_kind)* ')'
+    )?
+    ;
+
+mismatch_data_kind
+    : MISSING DATA
+    | EXTRA DATA
+    | TYPE ERROR
     ;
 
 literal
@@ -8371,7 +8386,8 @@ other_function
     | APPROX_RANK '(' PARTITION BY expressions_ order_by_clause? ')'
     | (APPROX_MEDIAN | APPROX_PERCENTILE | APPROX_SUM) '(' expression (DETERMINISTIC)? (
         ',' CHAR_STRING
-    )* ')'
+    )* ')' (WITHIN GROUP '(' order_by_clause ')')?
+    | APPROX_PERCENTILE_DETAIL '(' expression (DETERMINISTIC)? ')'
     | TO_APPROX_PERCENTILE '(' expression (DETERMINISTIC)? ')' (WITHIN GROUP '(' order_by_clause ')')?
     | COUNT '(' (ASTERISK | (DISTINCT | UNIQUE | ALL)? concatenation) ')' over_clause?
     | (CAST | XMLCAST) '(' (MULTISET '(' subquery ')' | concatenation) AS type_spec (REFERENCE | VALUE)? (
@@ -8956,7 +8972,7 @@ grant_object_name
     | USER user_object_name (',' user_object_name)*
     | DIRECTORY dir_object_name
     | EDITION schema_object_name
-    | MINING MODEL schema_object_name
+    | (MINING)? MODEL schema_object_name
     | JAVA (SOURCE | RESOURCE) schema_object_name
     | SQL TRANSLATION PROFILE schema_object_name
     ;
@@ -9458,6 +9474,7 @@ non_reserved_keywords_in_23ai
     | CASE_SENSITIVE
     | APPROX_MEDIAN
     | APPROX_PERCENTILE
+    | APPROX_PERCENTILE_DETAIL
     | TO_APPROX_PERCENTILE
     | APPROX_SUM
     | APPROXIMATE
