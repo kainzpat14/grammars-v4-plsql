@@ -116,8 +116,7 @@ sql_unit
     | create_analytic_view
     | create_attribute_dimension
     | create_audit_policy
-    | 
-create_cluster
+    | create_cluster
     | create_context
     | create_controlfile
     | create_schema
@@ -2011,7 +2010,7 @@ modify_table_default_attr
     ;
 
 lob_default_attr
-    : LOB '(' lob_item ')' '(' lob_storage_parameters* ')'
+    : LOB '(' lob_item ')' '(' lob_storage_parameters+ ')'
     ;
 
 modify_index_default_attrs
@@ -3524,7 +3523,7 @@ create_mv_properties
     ;
 
 mv_json_clause
-    : JSON '(' column_name (',' column_name)* ')' STORE AS '(' lob_storage_parameters* ')'
+    : JSON '(' column_name (',' column_name)* ')' STORE AS '(' lob_storage_parameters+ ')'
     ;
 
 mv_xmltype_clause
@@ -3532,7 +3531,7 @@ mv_xmltype_clause
     ;
 
 json_column_storage_clause
-    : JSON '(' column_name (',' column_name)* ')' STORE AS '(' lob_storage_parameters* ')'
+    : JSON '(' column_name (',' column_name)* ')' STORE AS '(' lob_storage_parameters+ ')'
     ;
 
 scoped_table_ref_constraint
@@ -6134,14 +6133,14 @@ lob_storage_clause
     : LOB (
         '(' lob_item (',' lob_item)* ')' STORE AS lob_storage_spec+
         | '(' lob_item ')' STORE AS lob_storage_spec+
-        | '(' lob_item ')' '(' lob_storage_parameters* ')'
+        | '(' lob_item ')' '(' lob_storage_parameters+ ')'
     )
     ;
 
 lob_storage_spec
-    : (SECUREFILE | BASICFILE) lob_segname? ('(' lob_storage_parameters* ')')?
-    | lob_segname ('(' lob_storage_parameters* ')')?
-    | '(' lob_storage_parameters* ')'
+    : (SECUREFILE | BASICFILE) lob_segname? ('(' lob_storage_parameters+ ')')?
+    | lob_segname ('(' lob_storage_parameters+ ')')?
+    | '(' lob_storage_parameters+ ')'
     ;
 
 modify_lob_storage_clause
@@ -8035,13 +8034,12 @@ json_constructor_entry
     : KEY? CHAR_STRING (IS | ':') json_constructor_value json_constructor_tags?
     | UNNEST '(' subquery ')'
     | expression AS FLEX COLUMN
-    | expression
     ;
 
 json_constructor_value
     : json_constructor
     | json_object_constructor
-    | '[' (subquery | json_constructor_entry (',' json_constructor_entry)*) ']'
+    | '[' (subquery | json_constructor_value (',' json_constructor_value)*) ']'
     | '(' subquery ')'
     | expression
     ;
@@ -8093,7 +8091,6 @@ json_query_return_type
     | CLOB
     | BLOB (REFERENCE | VALUE)?
     | JSON
-    | VECTOR
     ;
 
 json_query_wrapper_clause
