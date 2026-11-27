@@ -1467,6 +1467,7 @@ PBL_HS_BEGIN                   : 'PBL_HS_BEGIN';
 PBL_HS_END                     : 'PBL_HS_END';
 PCTFREE                        : 'PCTFREE';
 PCTINCREASE                    : 'PCTINCREASE';
+PEER                           : 'PEER';
 PCTTHRESHOLD                   : 'PCTTHRESHOLD';
 PCTUSED                        : 'PCTUSED';
 PCTVERSION                     : 'PCTVERSION';

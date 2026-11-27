@@ -599,7 +599,7 @@ result_cache_option
     ;
 
 accessible_by_clause
-    : ACCESSIBLE BY '(' accessor (',' accessor)* ')'
+    : ACCESSIBLE BY '(' accessible_by_item (',' accessible_by_item)* ')'
     ;
 
 default_collation_clause
@@ -1064,7 +1064,16 @@ create_type
 
 // Type spec (SQL, no END) — semicolon optional, solidus valid as terminator
 create_type_spec
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TYPE (IF NOT EXISTS)? type_definition create_type_body?
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TYPE (IF NOT EXISTS)? type_definition
+        REPLACE? (ACCESSIBLE BY '(' accessor (',' accessor)* ')')? create_type_body?
+    ;
+
+accessible_by_item
+    : FUNCTION id_expression
+    | PROCEDURE id_expression
+    | PACKAGE id_expression
+    | TYPE id_expression
+    | TRIGGER id_expression
     ;
 
 // Type body (PL/SQL, has END) — requires semicolon, solidus optional after
@@ -1936,7 +1945,7 @@ alter_index
 
 alter_index_ops_set1
     : (
-        INDEXING (ON | OFF | PARTIAL)
+        INDEXING (ON | OFF | PARTIAL | FULL)
         | deallocate_unused_clause
         | allocate_extent_clause
         | shrink_clause
@@ -1972,7 +1981,11 @@ monitoring_nomonitoring
     ;
 
 rebuild_clause
-    : REBUILD (PARTITION partition_name | SUBPARTITION subpartition_name | REVERSE | NOREVERSE)? (
+    : REBUILD (
+        (PARTITION partition_name | SUBPARTITION subpartition_name)? (
+            (DEFERRED | IMMEDIATE) INVALIDATION
+        )? (REVERSE | NOREVERSE)?
+    )? (
         parallel_clause
         | TABLESPACE tablespace
         | PARAMETERS '(' odci_parameters ')'
@@ -2042,7 +2055,7 @@ modify_index_partition
         | PARAMETERS '(' odci_parameters ')'
         | COALESCE parallel_clause?
         | UPDATE BLOCK REFERENCES
-        | UNUSABLE ((DEFERRED | IMMEDIATE) INVALIDATION)?
+        | UNUSABLE ((DEFERRED | IMMEDIATE) INVALIDATION)? ONLINE?
     )
     ;
 
@@ -3296,9 +3309,10 @@ alter_materialized_view
         | annotations_clause
         | EVALUATE USING CURRENT EDITION
         | (cache_or_nocache)
-    )? alter_iot_clauses? (USING INDEX physical_attributes_clause)? alter_mv_option1? (
+    )? alter_iot_clauses? (USING INDEX physical_attributes_clause)? annotations_clause? (USING INDEX physical_attributes_clause)? alter_mv_option1? (
         enable_or_disable QUERY REWRITE unusable_editions_clause?
         | QUERY REWRITE unusable_editions_clause?
+        | (ENABLE | DISABLE) CONCURRENT REFRESH
         | COMPILE
         | CONSIDER FRESH
     )?
@@ -3328,7 +3342,7 @@ rollback_segment
     ;
 
 modify_mv_column_clause
-    : MODIFY '(' column_name (ENCRYPT encryption_spec | DECRYPT)? ')'
+    : MODIFY '(' column_name datatype? (ENCRYPT encryption_spec | DECRYPT)? ')'
     ;
 
 alter_materialized_view_log
@@ -3360,7 +3374,11 @@ mv_log_augmentation
     : ADD (
         (OBJECT ID | PRIMARY KEY | ROWID | SEQUENCE) ('(' column_name (',' column_name)* ')')?
         | '(' column_name (',' column_name)* ')'
-    ) new_values_clause?
+    ) (
+        ',' (
+            (OBJECT ID | PRIMARY KEY | ROWID | SEQUENCE) ('(' column_name (',' column_name)* ')')?
+        )
+    )* new_values_clause?
     ;
 
 create_materialized_view_log
@@ -4331,7 +4349,7 @@ composite_range_partitions
     ;
 
 composite_list_partitions
-    : PARTITION BY LIST '(' column_name ')' (
+    : PARTITION BY LIST '(' column_name (',' column_name)* ')' (
         subpartition_by_range
         | subpartition_by_list
         | subpartition_by_hash
@@ -6100,6 +6118,7 @@ index_org_overflow_clause
 
 column_clauses
     : add_modify_drop_column_clauses
+    | COLUMN column_name IS OF TYPE '(' ONLY? type_name ')'
     | rename_column_clause
     | modify_collection_retrieval
     | modify_lob_storage_clause
@@ -6715,7 +6734,11 @@ cursor_loop_param
         ',' lower_bound range_separator = '..' upper_bound (BY expression)?
     )*
     | index_name IN (INDICES OF (general_element | '(' subquery ')') | VALUES OF general_element)
-    | record_name type_spec IN (cursor_name ('(' expressions_? ')')? | '(' select_statement ')')
+    | record_name type_spec IN (
+        cursor_name ('(' expressions_? ')')?
+        | '(' select_statement ')'
+        | '(' EXECUTE IMMEDIATE expression using_clause? ')'
+    )
     | record_name IN (cursor_name ('(' expressions_? ')')? | '(' select_statement ')')
     | record_name IN PAIRS OF '(' (cursor_name | EXECUTE IMMEDIATE expression) ')'
     | index_name (',' index_name)* IN PAIRS OF (
@@ -7277,7 +7300,7 @@ offset_clause
 
 fetch_clause
     : FETCH APPROXIMATE? (FIRST | NEXT) (expression PERCENT_KEYWORD?)? (ROW | ROWS) (ONLY | WITH TIES) (
-        WITH TARGET ACCURACY expression PERCENT_KEYWORD? (
+        WITH TARGET ACCURACY (expression PERCENT_KEYWORD?)? (
             PARAMETERS '(' vector_index_parameter (',' vector_index_parameter)* ')'
         )?
     )?
@@ -8309,6 +8332,7 @@ other_function
     | DECOMPOSE '(' concatenation (CANONICAL | COMPATIBILITY)? ')'
     | EXTRACT '(' regular_id FROM concatenation ')'
     | (FIRST_VALUE | LAST_VALUE) function_argument_analytic respect_or_ignore_nulls? over_clause
+    | NTH_VALUE function_argument_analytic (FROM (FIRST | LAST))? respect_or_ignore_nulls? over_clause
     | (LEAD | LAG) function_argument_analytic respect_or_ignore_nulls? over_clause
     | standard_prediction_function_keyword '(' prediction_arguments ')' over_clause? (
         '.' general_element_part
@@ -8485,13 +8509,14 @@ window_specification
 
 windowing_clause
     : windowing_type (BETWEEN windowing_elements AND windowing_elements | windowing_elements) (
-        EXCLUDE (CURRENT ROW | GROUP | TIES | NO OTHERS)
+        EXCLUDE ((CURRENT ROW | GROUP | TIES | NO OTHERS) | PEER GROUP)
     )?
     ;
 
 windowing_type
     : ROWS
     | RANGE
+    | GROUPS
     ;
 
 windowing_elements
@@ -8917,7 +8942,7 @@ respect_or_ignore_nulls
 
 argument
     : (identifier '=' '>')? (FINAL | RUNNING)? expression
-    | (DISTINCT | ALL) (FINAL | RUNNING)? expression
+    | (DISTINCT | ALL | UNIQUE) (FINAL | RUNNING)? expression
     | (
         FOR index_name IN lower_bound range_separator = '..' upper_bound (INDEX expression)?
         | expression
@@ -9368,6 +9393,7 @@ non_reserved_keywords_in_18c
 // Oracle 23ai keywords that are not reserved and may still be identifiers.
 non_reserved_keywords_in_23ai
     : ADD_SET
+    | PEER
     | ANY_VALUE
     | APPROX_COUNT
     | APPROX_RANK
