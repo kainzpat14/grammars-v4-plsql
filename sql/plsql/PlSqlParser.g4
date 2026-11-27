@@ -1278,7 +1278,7 @@ sequence_start_clause
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-ANALYTIC-VIEW.html
 create_analytic_view
-    : CREATE (OR REPLACE)? (NOFORCE | FORCE)? ANALYTIC VIEW (IF NOT EXISTS)? av = id_expression (
+    : CREATE (OR REPLACE)? (NOFORCE | FORCE)? ANALYTIC VIEW (IF NOT EXISTS)? (schema_name '.')? av = id_expression (
         SHARING '=' (METADATA | NONE)
     )? classification_clause* cav_using_clause? dim_by_clause? measures_clause? default_measure_clause? default_aggregate_clause? cache_clause?
         fact_columns_clause? qry_transform_clause?
@@ -1306,6 +1306,7 @@ classification_item
 language
     : NULL_
     | nls = id_expression
+    | CHAR_STRING
     ;
 
 cav_using_clause
@@ -1342,7 +1343,7 @@ av_measure
     ;
 
 base_meas_clause
-    : FACT /*FOR MEASURE*/ bm = id_expression meas_aggregate_clause? //FIXME inconsistent documentation
+    : FACT /*FOR MEASURE*/ expression meas_aggregate_clause? //FIXME inconsistent documentation
     ;
 
 meas_aggregate_clause
@@ -1368,12 +1369,13 @@ cache_clause
 cache_specification
     : MEASURE GROUP (
         ALL
-        | '(' id_expression (',' id_expression)* ')' levels_clause (',' levels_clause)*
-    )
+        | '(' id_expression (',' id_expression)* ')'
+    ) levels_clause*
     ;
 
 levels_clause
-    : LEVELS '(' level_specification (',' level_specification)* ')' level_group_type
+    : LEVELS '(' level_specification (',' level_specification)* ')' level_group_type?
+    | LEVELS '(' levels_item (',' levels_item)* ')' level_group_type?
     ;
 
 level_specification
@@ -1386,12 +1388,136 @@ level_group_type
     ;
 
 fact_columns_clause
-    : FACT COLUMN f = column_name (AS? fa = id_expression (',' AS? fa = id_expression)*)?
+    : FACT COLUMNS? f = column_name (AS? fa = id_expression (',' AS? fa = id_expression)*)?
+    | FACT COLUMNS '(' column_name (',' column_name)* ')'
     ;
 
 qry_transform_clause
     : ENABLE QUERY TRANSFORM (RELY | NORELY)?
     ;
+// --- Oracle analytic view inline query expression ----------------------------
+analytic_view_clause
+    : ANALYTIC VIEW '(' USING (schema_name '.')? id_expression (AS? id_expression)? analytic_view_hierarchies?
+        analytic_view_add_measures? ')'
+    ;
+
+analytic_view_hierarchies
+    : HIERARCHIES '(' hier_ref (',' hier_ref)* ')'
+    ;
+
+analytic_view_add_measures
+    : ADD MEASURES '(' analytic_calc_measure (',' analytic_calc_measure)* ')'
+    ;
+
+analytic_calc_measure
+    : id_expression AS '(' analytic_expression ')'
+    ;
+
+analytic_expression
+    : analytic_expression (PLUS_SIGN | MINUS_SIGN | ASTERISK | SOLIDUS) analytic_expression
+    | CASE WHEN analytic_condition THEN analytic_expression (ELSE analytic_expression)? END
+    | DISTINCT analytic_expression
+    | analytic_primary
+    ;
+
+analytic_condition
+    : analytic_expression
+    | CURRENT MEMBER IS NOT? IN analytic_expression analytic_member_qualifier*
+    ;
+
+analytic_primary
+    : CURRENT MEMBER analytic_member_qualifier*
+    | ALL analytic_member_qualifier*
+    | NULL_ analytic_member_qualifier*
+    | '(' analytic_expression ')'
+    | numeric
+    | CHAR_STRING
+    | general_element
+    | CURRENT MEMBER IS NOT? IN analytic_expression analytic_member_qualifier*
+    | analytic_function
+    ;
+
+analytic_function
+    : identifier '(' (analytic_expression (',' analytic_expression)*)? ')' analytic_function_suffix*
+    | numeric_function analytic_over_clause
+    | within_or_over_clause_keyword function_argument analytic_over_clause
+    | (LEAD | LAG | LEAD_DIFF | LAG_DIFF | LEAD_DIFF_PERCENT) function_argument_analytic analytic_over_clause
+    | SHARE_OF '(' analytic_expression HIERARCHY id_expression analytic_share_target? ')'
+    | QUALIFY '(' analytic_expression ',' analytic_qualify_condition ')'
+    ;
+
+analytic_function_suffix
+    : WITHIN (HIERARCHY id_expression | PARENT | LEVEL | ANCESTOR AT LEVEL id_expression)
+    | INCLUDE WHEN NULL_
+    | (FIRST | LAST) numeric PERCENT_KEYWORD?
+    | BETWEEN numeric AND numeric
+    | RELATIVE TO CURRENT MEMBER analytic_between_clause
+    ;
+
+analytic_between_clause
+    : BETWEEN analytic_windowing_element AND analytic_windowing_element
+    | analytic_windowing_element
+    ;
+
+analytic_windowing_element
+    : UNBOUNDED PRECEDING
+    | CURRENT MEMBER
+    | CURRENT ROW
+    | expression (PRECEDING | FOLLOWING)
+    ;
+
+analytic_member_qualifier
+    : INCLUDE SELF
+    | EXCLUDE SELF
+    | AT LEVEL id_expression
+    | AT DEPTH numeric
+    | AT LEAF
+    | OFFSET numeric WITHIN (LEVEL | PARENT)
+    | WITHIN HIERARCHY id_expression
+    ;
+
+analytic_share_target
+    : LEVEL id_expression
+    | PARENT
+    | MEMBER CURRENT MEMBER
+    ;
+
+analytic_qualify_condition
+    : analytic_qualify_term (',' analytic_qualify_term)*
+    ;
+
+analytic_qualify_term
+    : id_expression '=' analytic_key_selector
+    | analytic_expression
+    ;
+
+analytic_key_selector
+    : id_expression analytic_key_accessor
+    ;
+
+analytic_key_accessor
+    : '[' analytic_key_item (',' analytic_key_item)* ']'
+    ;
+
+analytic_key_item
+    : identifier '=' expression
+    | expression
+    ;
+
+analytic_over_clause
+    : OVER '(' HIERARCHY id_expression analytic_over_body? ')'
+    ;
+
+analytic_over_body
+    : ORDER BY analytic_order_item (',' analytic_order_item)* (WITHIN LEVEL)?
+    | analytic_between_clause WITHIN (LEVEL | PARENT | ANCESTOR AT LEVEL id_expression)?
+    ;
+
+analytic_order_item
+    : expression (ASC | DESC)? (NULLS (FIRST | LAST))?
+    ;
+
+
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-ATTRIBUTE-DIMENSION.html
 create_attribute_dimension
@@ -3449,6 +3575,7 @@ create_mle_env
     : CREATE (OR REPLACE)? MLE ENV (IF NOT EXISTS)? (schema_name '.')? id_expression (
         CLONE (schema_name '.')? id_expression
         | PURE
+    | QUALIFY
         | (IMPORTS '(' mle_import (',' mle_import)* ')')? (LANGUAGE OPTIONS CHAR_STRING)? PURE?
     )
     ;
@@ -4826,9 +4953,7 @@ alter_analytic_view
     ;
 
 alter_add_cache_clause
-    : ADD CACHE MEASURE GROUP '(' (ALL | measure_list)? ')' LEVELS '(' levels_item (
-        ',' levels_item
-    )* ')'
+    : ADD CACHE cache_specification
     ;
 
 levels_item
@@ -4840,9 +4965,7 @@ measure_list
     ;
 
 alter_drop_cache_clause
-    : DROP CACHE MEASURE GROUP '(' (ALL | measure_list)? ')' LEVELS '(' levels_item (
-        ',' levels_item
-    )* ')'
+    : DROP CACHE cache_specification
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/ALTER-ATTRIBUTE-DIMENSION.html
@@ -7003,7 +7126,7 @@ for_update_options
     ;
 
 update_statement
-    : UPDATE general_table_ref update_set_clause where_clause? static_returning_clause? error_logging_clause?
+    : UPDATE general_table_ref update_set_clause from_clause? where_clause? static_returning_clause? error_logging_clause?
     ;
 
 // Update Specific Clauses
@@ -7021,7 +7144,7 @@ column_based_update_set_clause
     ;
 
 delete_statement
-    : DELETE FROM? general_table_ref where_clause? static_returning_clause? error_logging_clause?
+    : DELETE FROM? general_table_ref (USING table_ref)? where_clause? static_returning_clause? error_logging_clause?
     ;
 
 insert_statement
@@ -7142,6 +7265,7 @@ error_logging_reject_part
 
 dml_table_expression_clause
     : table_collection_expression
+    | analytic_view_clause
     | graph_table_clause
     | table_function
     | vector_chunks_clause
@@ -7183,6 +7307,7 @@ vector_chunks_split_clause
         | NEWLINE_
         | SPACE_KEYWORD
         | SENTENCE
+    | SHARE_OF
     | SKIP_
         | RECURSIVELY
         | CUSTOM '(' expression (',' expression)* ')'
@@ -9048,6 +9173,8 @@ non_reserved_keywords_in_23ai
     | JSON_MERGEPATCH
     | JAVASCRIPT
     | JSON_SCALAR
+    | LEAD_DIFF
+    | LEAD_DIFF_PERCENT
     | LABELED
     | MLE
     | NODELETE
@@ -9056,6 +9183,7 @@ non_reserved_keywords_in_23ai
     | PREPEND
     | PRECHECK
     | NOPRECHECK
+    | RELATIVE
     | REMOVE_SET
     | SCALAR
     | SCALARS
