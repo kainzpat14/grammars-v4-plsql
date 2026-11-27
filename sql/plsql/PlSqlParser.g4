@@ -917,7 +917,7 @@ create_trigger
     ;
 
 trigger_follows_clause
-    : (REVERSE CROSSEDITION)? (FOLLOWS | PRECEDES) trigger_name (',' trigger_name)*
+    : (REVERSE CROSSEDITION)? ((FOLLOWS | PRECEDES) trigger_name (',' trigger_name)*)?
     ;
 
 trigger_when_clause
@@ -1014,7 +1014,8 @@ drop_type
 
 alter_type
     : ALTER TYPE (IF EXISTS)? type_name (
-        compile_type_clause
+        (EDITIONABLE | NONEDITIONABLE)
+        | compile_type_clause
         | replace_type_clause
         | alter_method_spec
         | alter_attribute_definition
@@ -3387,7 +3388,7 @@ mv_log_augmentation
     ;
 
 create_materialized_view_log
-    : CREATE MATERIALIZED VIEW LOG (IF NOT EXISTS)? ON tableview_name (
+    : CREATE (MATERIALIZED VIEW LOG | SNAPSHOT LOG) (IF NOT EXISTS)? ON tableview_name (
         (
             physical_attributes_clause
             | TABLESPACE tablespace_name = id_expression
@@ -3399,7 +3400,9 @@ create_materialized_view_log
     )? (
         WITH (','? ( OBJECT ID | PRIMARY KEY | ROWID | SEQUENCE | COMMIT SCN))* (
             '(' ( ','? regular_id)+ ')'
-        )? new_values_clause? mv_log_purge_clause?
+        )? new_values_clause? mv_log_purge_clause? (
+            ',' (OBJECT ID | PRIMARY KEY | ROWID | SEQUENCE)
+        )*
     )*
     ;
 
@@ -3607,7 +3610,7 @@ drop_materialized_view
     ;
 
 drop_materialized_view_log
-    : DROP MATERIALIZED VIEW LOG (IF EXISTS)? ON tableview_name
+    : DROP (MATERIALIZED VIEW LOG | SNAPSHOT LOG) (IF EXISTS)? ON tableview_name
     ;
 
 create_context
@@ -3660,7 +3663,7 @@ create_mle_module
         AS mle_module_source
         | USING (
             (BLOB | CLOB) '(' subquery ')'
-            | BFILE ( '(' CHAR_STRING ',' CHAR_STRING ')' | select_only_statement)
+            | BFILE ( '(' (identifier | CHAR_STRING) ',' CHAR_STRING ')' | select_only_statement)
         )
     )
     ;
@@ -4521,6 +4524,7 @@ partitioning_storage_clause
         | indexing_clause
         | deferred_segment_creation
         | LOCATION '(' external_location_spec (',' external_location_spec)* ')'
+        | DEFAULT DIRECTORY external_table_directory
         | PCTFREE UNSIGNED_INTEGER
         | PCTUSED UNSIGNED_INTEGER
         | INITRANS UNSIGNED_INTEGER
@@ -5974,7 +5978,8 @@ modify_opaque_type_clause
     ;
 
 rename_lob_clause
-    : RENAME LOB '(' column_name ')' lob_segname TO lob_segname
+    : RENAME LOB '(' column_name ')' lob_segname (PARTITION | SUBPARTITION) partition_name TO partition_name
+    | RENAME LOB '(' column_name ')' lob_segname TO lob_segname
     ;
 
 modify_varray_clause
@@ -7392,6 +7397,7 @@ delete_statement
 
 insert_statement
     : INSERT (single_table_insert | multi_table_insert)
+    | INSERT INTO tableview_name BY NAME select_statement
     ;
 
 // Insert Specific Clauses
@@ -8469,6 +8475,7 @@ mining_function
         | CLUSTER_PROBABILITY
         | CLUSTER_SET
         | FEATURE_COMPARE
+        | FEATURE_ID
     )
     ;
 
