@@ -4180,7 +4180,7 @@ oid_clause
 
 object_properties
     : (column_name | attribute_name) (DEFAULT expression)? (
-        inline_constraint (',' inline_constraint)*
+        inline_constraint+
         | inline_ref_constraint
     )?
     | out_of_line_constraint
@@ -6435,7 +6435,8 @@ lob_retention_clause
     ;
 
 encryption_spec
-    : (USING CHAR_STRING)? (IDENTIFIED BY REGULAR_ID)? CHAR_STRING? (NO? SALT)?
+    : (USING CHAR_STRING)? (IDENTIFIED BY id_expression)? CHAR_STRING? (NO? SALT)?
+    | CHAR_STRING (NO? SALT)?
     ;
 
 tablespace
@@ -7207,7 +7208,7 @@ subquery_basic_elements
     ;
 
 subquery_operation_part
-    : (UNION ALL? | INTERSECT | MINUS) subquery_basic_elements
+    : (UNION ALL? | INTERSECT ALL? | MINUS ALL? | EXCEPT ALL?) subquery_basic_elements
     ;
 
 query_block
@@ -7330,8 +7331,8 @@ start_part
     ;
 
 group_by_clause
-    : GROUP BY group_by_elements (',' group_by_elements)* having_clause?
-    | having_clause (GROUP BY group_by_elements (',' group_by_elements)*)?
+    : GROUP BY (ALL | group_by_elements (',' group_by_elements)*) having_clause?
+    | having_clause (GROUP BY (ALL | group_by_elements (',' group_by_elements)*))?
     ;
 
 group_by_elements
@@ -8365,7 +8366,7 @@ json_column_clause
 json_column_definition
     : expression json_value_return_type? (EXISTS? PATH CHAR_STRING | TRUNCATE (PATH CHAR_STRING)?)? (
         TYPE '(' (STRICT | LAX) ')'
-    )? (json_query_on_error_clause | json_query_on_empty_clause)*
+    )? (json_query_on_error_clause | json_query_on_empty_clause | json_value_on_mismatch_clause)*
     | expression json_query_return_type? TRUNCATE? FORMAT JSON ((ALLOW | DISALLOW) SCALARS)? json_query_wrapper_clause? PATH CHAR_STRING
     | NESTED PATH? expression ('[' ASTERISK ']')? json_column_clause
     | expression FOR ORDINALITY
@@ -8939,6 +8940,7 @@ query_name
 
 grantee_name
     : id_expression identified_by?
+    | (PROCEDURE | FUNCTION | PACKAGE) (schema_name '.')? id_expression identified_by?
     ;
 
 role_name
