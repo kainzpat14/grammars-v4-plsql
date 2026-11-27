@@ -1500,6 +1500,7 @@ analytic_function
 
 analytic_function_suffix
     : WITHIN (HIERARCHY id_expression | PARENT | LEVEL | ANCESTOR AT LEVEL id_expression)
+    | BY analytic_expression
     | INCLUDE WHEN NULL_
     | (FIRST | LAST) numeric PERCENT_KEYWORD?
     | BETWEEN numeric AND numeric
@@ -1513,6 +1514,7 @@ analytic_between_clause
 
 analytic_windowing_element
     : UNBOUNDED PRECEDING
+    | UNBOUNDED FOLLOWING
     | CURRENT MEMBER
     | CURRENT ROW
     | expression (PRECEDING | FOLLOWING)
@@ -6317,7 +6319,8 @@ modify_col_properties
         | UNUSABLE BEFORE (CURRENT EDITION | EDITION edition_name)
     )?
     | column_name datatype? (DOMAIN domain_name)? (COLLATE column_collation_name)? (
-        DEFAULT (ON NULL_)? (FOR (INSERT ONLY | INSERT AND UPDATE | UPDATE))? expression
+        (GENERATED ALWAYS)? AS '(' expression ')' (VIRTUAL | MATERIALIZED)?
+        | DEFAULT (ON NULL_)? (FOR (INSERT ONLY | INSERT AND UPDATE | UPDATE))? expression
         | identity_clause
         | DROP IDENTITY
         | DROP DOMAIN (PRESERVE CONSTRAINTS)?
@@ -6502,6 +6505,8 @@ column_definition
         DEFAULT (ON NULL_)? (FOR (INSERT ONLY | INSERT AND UPDATE | UPDATE))? expression
         | identity_clause
         | virtual_column_expression (VIRTUAL | MATERIALIZED)?
+        | RESERVABLE
+        | NOT RESERVABLE
     )? (ENCRYPT encryption_spec)? (
         inline_constraint+
         | inline_ref_constraint
@@ -6761,7 +6766,7 @@ pragma_declaration
         | RESTRICT_REFERENCES '(' (identifier | DEFAULT) (',' identifier)+ ')'
         | DEPRECATE '(' identifier ( ',' CHAR_STRING)? ')'
         | COVERAGE '(' CHAR_STRING ')'
-        | SUPPRESSES_WARNING_6009
+        | SUPPRESSES_WARNING_6009 ('(' CHAR_STRING ')')?
         | UDF
     ) ';'
     ;
@@ -7916,7 +7921,8 @@ relational_expression
     : relational_expression relational_operator relational_expression
     | relational_expression NOT? IN in_elements
     | compound_expression IS NOT? JSON (
-        json_type_modifier
+        VALIDATE CAST USING expression
+        | json_type_modifier
         | VALUE
         | OBJECT
         | ARRAY
@@ -9130,7 +9136,8 @@ argument
     ;
 
 type_spec
-    : DOMAIN domain_name (VALIDATE | NOVALIDATE)?
+    : REF type_name (SCOPE IS tableview_name)? (WITH ROWID)?
+    | DOMAIN domain_name (VALIDATE | NOVALIDATE)?
     | datatype
     | REF? type_name (PERCENT_ROWTYPE | PERCENT_TYPE)?
     ;
