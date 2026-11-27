@@ -77,6 +77,7 @@ sql_unit
     | alter_database_link
     | alter_dimension
     | alter_diskgroup
+    | alter_domain
     | alter_flashback_archive
     | alter_function
     | alter_hierarchy
@@ -110,13 +111,15 @@ sql_unit
     | create_analytic_view
     | create_attribute_dimension
     | create_audit_policy
-    | create_cluster
+    | 
+create_cluster
     | create_context
     | create_controlfile
     | create_schema
     | create_database
     | create_database_link
     | create_dimension
+    | create_domain
     | create_directory
     | create_diskgroup
     | create_edition
@@ -155,6 +158,7 @@ sql_unit
     | drop_database_link
     | drop_directory
     | drop_diskgroup
+    | drop_domain
     | drop_edition
     | drop_flashback_archive
     | drop_function
@@ -484,7 +488,7 @@ enable_disable_volume
 // Function DDLs
 
 drop_function
-    : DROP FUNCTION function_name
+    : DROP FUNCTION (IF EXISTS)? function_name
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/ALTER-FLASHBACK-ARCHIVE.html
@@ -508,7 +512,7 @@ alter_hierarchy
     ;
 
 alter_function
-    : ALTER FUNCTION function_name (
+    : ALTER FUNCTION (IF EXISTS)? function_name (
         EDITIONABLE
         | NONEDITIONABLE
         | COMPILE DEBUG? compiler_parameters_clause* (REUSE SETTINGS)?
@@ -517,7 +521,7 @@ alter_function
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/ALTER-JAVA.html
 alter_java
-    : ALTER JAVA (SOURCE | CLASS) (schema_name '.')? o = id_expression (
+    : ALTER JAVA (SOURCE | CLASS) (IF EXISTS)? (schema_name '.')? o = id_expression (
         RESOLVER '(' ('(' match_string ','? (schema_name | '-') ')')+ ')'
     )? (COMPILE | RESOLVE | invoker_rights_clause)
     ;
@@ -528,7 +532,7 @@ match_string
     ;
 
 create_function_body
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? FUNCTION function_name (
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? FUNCTION (IF NOT EXISTS)? function_name (
         '(' parameter (',' parameter)* ')'
     )? RETURN type_spec (SHARING '=' (METADATA | NONE))? (
         invoker_rights_clause
@@ -668,24 +672,24 @@ drop_lockdown_profile
 // Package DDLs
 
 drop_package
-    : DROP PACKAGE BODY? (schema_object_name '.')? package_name
+    : DROP PACKAGE (IF EXISTS)? BODY? (schema_object_name '.')? package_name
     ;
 
 alter_package
-    : ALTER PACKAGE package_name COMPILE DEBUG? (PACKAGE | BODY | SPECIFICATION)? compiler_parameters_clause* (
+    : ALTER PACKAGE (IF EXISTS)? package_name COMPILE DEBUG? (PACKAGE | BODY | SPECIFICATION)? compiler_parameters_clause* (
         REUSE SETTINGS
     )?
     ;
 
 create_package
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PACKAGE (schema_object_name '.')? package_name invoker_rights_clause? (
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PACKAGE (IF NOT EXISTS)? (schema_object_name '.')? package_name invoker_rights_clause? (
         IS
         | AS
     ) package_obj_spec* END package_name?
     ;
 
 create_package_body
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PACKAGE BODY (schema_object_name '.')? package_name (
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PACKAGE BODY (IF NOT EXISTS)? (schema_object_name '.')? package_name (
         IS
         | AS
     ) package_obj_body*? (BEGIN seq_of_statements (EXCEPTION exception_handler+)?)? END package_name?
@@ -754,11 +758,11 @@ drop_pmem_filestore
 // Procedure DDLs
 
 drop_procedure
-    : DROP PROCEDURE procedure_name
+    : DROP PROCEDURE (IF EXISTS)? procedure_name
     ;
 
 alter_procedure
-    : ALTER PROCEDURE procedure_name COMPILE DEBUG? compiler_parameters_clause* (REUSE SETTINGS)?
+    : ALTER PROCEDURE (IF EXISTS)? procedure_name COMPILE DEBUG? compiler_parameters_clause* (REUSE SETTINGS)?
     ;
 
 function_body
@@ -785,7 +789,7 @@ procedure_body
     ;
 
 create_procedure_body
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PROCEDURE procedure_name (
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PROCEDURE (IF NOT EXISTS)? procedure_name (
         '(' parameter (',' parameter)* ')'
     )? invoker_rights_clause? (PARALLEL_ENABLE | DETERMINISTIC)* (IS | AS) (
         DECLARE? seq_of_declare_specs? body
@@ -857,11 +861,11 @@ create_rollback_segment
 // Trigger DDLs
 
 drop_trigger
-    : DROP TRIGGER trigger_name
+    : DROP TRIGGER (IF EXISTS)? trigger_name
     ;
 
 alter_trigger
-    : ALTER TRIGGER alter_trigger_name = trigger_name (
+    : ALTER TRIGGER (IF EXISTS)? alter_trigger_name = trigger_name (
         (ENABLE | DISABLE)
         | RENAME TO rename_trigger_name = trigger_name
         | COMPILE DEBUG? compiler_parameters_clause* (REUSE SETTINGS)?
@@ -869,7 +873,7 @@ alter_trigger
     ;
 
 create_trigger
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TRIGGER trigger_name (
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TRIGGER (IF NOT EXISTS)? trigger_name (
         simple_dml_trigger
         | compound_dml_trigger
         | non_dml_trigger
@@ -969,11 +973,11 @@ referencing_element
 // DDLs
 
 drop_type
-    : DROP TYPE BODY? type_name (FORCE | VALIDATE)?
+    : DROP TYPE (IF EXISTS)? BODY? type_name (FORCE | VALIDATE)?
     ;
 
 alter_type
-    : ALTER TYPE type_name (
+    : ALTER TYPE (IF EXISTS)? type_name (
         compile_type_clause
         | replace_type_clause
         | alter_method_spec
@@ -1026,12 +1030,12 @@ create_type
 
 // Type spec (SQL, no END) — semicolon optional, solidus valid as terminator
 create_type_spec
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TYPE type_definition
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TYPE (IF NOT EXISTS)? type_definition
     ;
 
 // Type body (PL/SQL, has END) — requires semicolon, solidus optional after
 create_type_body
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TYPE type_body
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TYPE (IF NOT EXISTS)? type_body
     ;
 
 // Create Type Specific Clauses
@@ -1192,11 +1196,11 @@ type_elements_parameter
 // Sequence DDLs
 
 drop_sequence
-    : DROP SEQUENCE sequence_name
+    : DROP SEQUENCE (IF EXISTS)? sequence_name
     ;
 
 alter_sequence
-    : ALTER SEQUENCE sequence_name sequence_spec+
+    : ALTER SEQUENCE (IF EXISTS)? sequence_name sequence_spec+
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/ALTER-SESSION.html
@@ -1256,7 +1260,7 @@ sequence_start_clause
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-ANALYTIC-VIEW.html
 create_analytic_view
-    : CREATE (OR REPLACE)? (NOFORCE | FORCE)? ANALYTIC VIEW av = id_expression (
+    : CREATE (OR REPLACE)? (NOFORCE | FORCE)? ANALYTIC VIEW (IF NOT EXISTS)? av = id_expression (
         SHARING '=' (METADATA | NONE)
     )? classification_clause* cav_using_clause? dim_by_clause? measures_clause? default_measure_clause? default_aggregate_clause? cache_clause?
         fact_columns_clause? qry_transform_clause?
@@ -1373,7 +1377,7 @@ qry_transform_clause
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-ATTRIBUTE-DIMENSION.html
 create_attribute_dimension
-    : CREATE (OR REPLACE)? (NOFORCE | FORCE)? ATTRIBUTE DIMENSION (schema_name '.')? ad = id_expression (
+    : CREATE (OR REPLACE)? (NOFORCE | FORCE)? ATTRIBUTE DIMENSION (IF NOT EXISTS)? (schema_name '.')? ad = id_expression (
         SHARING '=' (METADATA | NONE)
     )? classification_clause* (DIMENSION TYPE (STANDARD | TIME))? ad_using_clause attributes_clause ad_level_clause+ all_clause?
     ;
@@ -1569,7 +1573,7 @@ qualified_disk_clause
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-EDITION.html
 create_edition
-    : CREATE EDITION e = id_expression (AS CHILD OF pe = id_expression)?
+    : CREATE EDITION (IF NOT EXISTS)? e = id_expression (AS CHILD OF pe = id_expression)?
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-FLASHBACK-ARCHIVE.html
@@ -1589,7 +1593,7 @@ flashback_archive_retention
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-HIERARCHY.html
 create_hierarchy
-    : CREATE (OR REPLACE)? (NO? FORCE)? HIERARCHY (schema_name '.')? h = id_expression (
+    : CREATE (OR REPLACE)? (NO? FORCE)? HIERARCHY (IF NOT EXISTS)? (schema_name '.')? h = id_expression (
         SHARING '=' (METADATA | NONE)
     )? classification_clause* hier_using_clause level_hier_clause hier_attrs_clause?
     ;
@@ -1655,7 +1659,7 @@ index_expr
     ;
 
 index_properties
-    : (global_partitioned_index | local_partitioned_index | index_attributes)+
+    : (global_partitioned_index | local_partitioned_index | index_attributes | ilm_clause)+
     | INDEXTYPE IS (domain_index_clause | xmlindex_clause)
     ;
 
@@ -1788,6 +1792,7 @@ alter_index_ops_set2
     | COALESCE
     | monitoring_nomonitoring USAGE
     | UPDATE BLOCK REFERENCES
+    | ilm_clause
     | alter_index_partitioning
     ;
 
@@ -1823,6 +1828,30 @@ alter_index_partitioning
     | split_index_partition
     | coalesce_index_partition
     | modify_index_subpartition
+    ;
+
+modify_table_default_attrs
+    : MODIFY DEFAULT ATTRIBUTES (FOR PARTITION partition_name)? modify_table_default_attr+
+    ;
+
+modify_table_default_attr
+    : physical_attributes_clause
+    | table_compression
+    | inmemory_table_clause
+    | logging_clause
+    | read_only_clause
+    | indexing_clause
+    | deferred_segment_creation
+    | segment_attributes_clause
+    | key_compression
+    | OVERFLOW_ segment_attributes_clause?
+    | PCTTHRESHOLD UNSIGNED_INTEGER
+    | lob_default_attr
+    | varray_col_properties
+    ;
+
+lob_default_attr
+    : LOB '(' lob_item ')' '(' lob_storage_parameters* ')'
     ;
 
 modify_index_default_attrs
@@ -1901,7 +1930,7 @@ new_index_name
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/ALTER-INMEMORY-JOIN-GROUP.html
 alter_inmemory_join_group
-    : ALTER INMEMORY JOIN GROUP (schema_name '.')? jg = id_expression (ADD | REMOVE) '(' (
+    : ALTER INMEMORY JOIN GROUP (IF EXISTS)? (schema_name '.')? jg = id_expression (ADD | REMOVE) '(' (
         schema_name '.'
     )? t = id_expression '(' c = id_expression ')' ')'
     ;
@@ -2501,7 +2530,7 @@ drop_indextype
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/DROP-INMEMORY-JOIN-GROUP.html
 drop_inmemory_join_group
-    : DROP INMEMORY JOIN GROUP (schema_name '.')? jg = id_expression
+    : DROP INMEMORY JOIN GROUP (IF EXISTS)? (schema_name '.')? jg = id_expression
     ;
 
 flashback_table
@@ -2617,20 +2646,20 @@ directory_path
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-INMEMORY-JOIN-GROUP.html
 create_inmemory_join_group
-    : CREATE INMEMORY JOIN GROUP (schema_name '.')? jg = id_expression '(' (schema_name '.')? t = id_expression '(' c = id_expression ')' (
+    : CREATE INMEMORY JOIN GROUP (IF NOT EXISTS)? (schema_name '.')? jg = id_expression '(' (schema_name '.')? t = id_expression '(' c = id_expression ')' (
         ',' (schema_name '.')? t = id_expression '(' c = id_expression ')'
     )+ ')'
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/DROP-HIERARCHY.html
 drop_hierarchy
-    : DROP HIERARCHY (schema_name '.')? hn = id_expression
+    : DROP HIERARCHY (IF EXISTS)? (schema_name '.')? hn = id_expression
     ;
 
 // https://docs.oracle.com/cd/E11882_01/appdev.112/e25519/alter_library.htm#LNPLS99946
 // https://docs.oracle.com/database/121/LNPLS/alter_library.htm#LNPLS99946
 alter_library
-    : ALTER LIBRARY library_name (
+    : ALTER LIBRARY (IF EXISTS)? library_name (
         COMPILE library_debug? compiler_parameters_clause* (REUSE SETTINGS)?
         | library_editionable
     )
@@ -2638,16 +2667,16 @@ alter_library
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/DROP-JAVA.html
 drop_java
-    : DROP JAVA (SOURCE | CLASS | RESOURCE) (schema_name '.')? id_expression
+    : DROP JAVA (SOURCE | CLASS | RESOURCE) (IF EXISTS)? (schema_name '.')? id_expression
     ;
 
 drop_library
-    : DROP LIBRARY library_name
+    : DROP LIBRARY (IF EXISTS)? library_name
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-JAVA.html
 create_java
-    : CREATE (OR REPLACE)? (AND (RESOLVE | COMPILE))? NOFORCE? JAVA (
+    : CREATE (OR REPLACE)? (AND (RESOLVE | COMPILE))? NOFORCE? JAVA (IF NOT EXISTS)? (
         (SOURCE | RESOURCE) NAMED (schema_name '.')? pn = id_expression
         | CLASS (SCHEMA id_expression)?
     ) (SHARING '=' (METADATA | NONE))? invoker_rights_clause? (
@@ -2663,7 +2692,7 @@ create_java
     ;
 
 create_library
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? LIBRARY plsql_library_source
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? LIBRARY (IF NOT EXISTS)? plsql_library_source
     ;
 
 plsql_library_source
@@ -2744,7 +2773,7 @@ column_one_or_more_sub_clause
 // https://docs.oracle.com/cd/E11882_01/server.112/e41084/statements_4004.htm#SQLRF01104
 // https://docs.oracle.com/database/121/SQLRF/statements_4004.htm#SQLRF01104
 alter_view
-    : ALTER VIEW tableview_name (
+    : ALTER VIEW (IF EXISTS)? tableview_name (
         ADD out_of_line_constraint
         | MODIFY CONSTRAINT constraint_name (RELY | NORELY)
         | DROP (
@@ -3074,12 +3103,17 @@ parallel_instances_clause
     ;
 
 alter_materialized_view
-    : ALTER MATERIALIZED VIEW tableview_name (
+    : ALTER MATERIALIZED VIEW (IF EXISTS)? tableview_name (
         physical_attributes_clause
         | modify_mv_column_clause
         | table_compression
         | lob_storage_clause (',' lob_storage_clause)*
         | modify_lob_storage_clause (',' modify_lob_storage_clause)*
+        | inmemory_table_clause
+        | nested_table_col_properties
+        | varray_col_properties
+        | mv_json_clause
+        | mv_xmltype_clause
         //TODO | alter_table_partitioning
         | parallel_clause
         | logging_clause
@@ -3122,7 +3156,7 @@ modify_mv_column_clause
     ;
 
 alter_materialized_view_log
-    : ALTER MATERIALIZED VIEW LOG FORCE? ON tableview_name (
+    : ALTER MATERIALIZED VIEW LOG (IF EXISTS)? FORCE? ON tableview_name (
         physical_attributes_clause
         | add_mv_log_column_clause
         //TODO | alter_table_partitioning
@@ -3151,16 +3185,20 @@ mv_log_augmentation
     ;
 
 create_materialized_view_log
-    : CREATE MATERIALIZED VIEW LOG ON tableview_name (
+    : CREATE MATERIALIZED VIEW LOG (IF NOT EXISTS)? ON tableview_name (
         (
             physical_attributes_clause
             | TABLESPACE tablespace_name = id_expression
             | logging_clause
             | (CACHE | NOCACHE)
         )+
-    )? parallel_clause?
-    // table_partitioning_clauses TODO
-    (
+    )? parallel_clause? (SHARING '=' (METADATA | NONE))? (
+        PARTITION BY (RANGE | LIST | HASH) '(' column_name (',' column_name)* ')' (
+            PARTITION partition_name range_values_clause?
+        )?
+    )? (
+        FOR (FAST REFRESH | SYNCHRONOUS REFRESH USING tableview_name)
+    )? (
         WITH (','? ( OBJECT ID | PRIMARY KEY | ROWID | SEQUENCE | COMMIT SCN))* (
             '(' ( ','? regular_id)+ ')'
         )? new_values_clause? mv_log_purge_clause?
@@ -3174,7 +3212,8 @@ new_values_clause
 mv_log_purge_clause
     : PURGE (
         IMMEDIATE (SYNCHRONOUS | ASYNCHRONOUS)?
-        // |START WITH CLAUSES TODO
+        | START WITH expression NEXT expression
+        | REPEAT INTERVAL expression
     )
     ;
 
@@ -3236,15 +3275,15 @@ create_zonemap_as_subquery
     ;
 
 alter_operator
-    : ALTER OPERATOR operator_name (add_binding_clause | drop_binding_clause | COMPILE)
+    : ALTER OPERATOR (IF EXISTS)? operator_name (add_binding_clause | drop_binding_clause | COMPILE)
     ;
 
 drop_operator
-    : DROP OPERATOR operator_name FORCE?
+    : DROP OPERATOR (IF EXISTS)? operator_name FORCE?
     ;
 
 create_operator
-    : CREATE (OR REPLACE)? OPERATOR operator_name BINDING binding_clause (COMMA binding_clause)* (
+    : CREATE (OR REPLACE)? OPERATOR (IF NOT EXISTS)? operator_name BINDING binding_clause (COMMA binding_clause)* (
         SHARING '=' (METADATA | NONE)
     )?
     ;
@@ -3293,15 +3332,35 @@ create_materialized_view
         )* ')'
     )? (
         ON PREBUILT TABLE ( (WITH | WITHOUT) REDUCED PRECISION)?
-        | physical_properties? (CACHE | NOCACHE)? parallel_clause? build_clause?
-    ) (
+    )? create_mv_properties* (
         USING INDEX ((physical_attributes_clause | TABLESPACE mv_tablespace = id_expression)+)*
         | USING NO INDEX
     )? create_mv_refresh? evaluation_edition_clause? (
         (ENABLE | DISABLE) ON QUERY COMPUTATION
     )? query_rewrite_clause? (
         (ENABLE | DISABLE) CONCURRENT REFRESH
-    )? annotations_clause? AS select_only_statement
+    )? (SHARING '=' (METADATA | NONE))? annotations_clause? AS select_only_statement
+    ;
+
+create_mv_properties
+    : physical_properties
+    | (CACHE | NOCACHE)
+    | parallel_clause
+    | build_clause
+    | lob_storage_clause
+    | varray_col_properties
+    | nested_table_col_properties
+    | mv_json_clause
+    | mv_xmltype_clause
+    | table_partitioning_clauses
+    ;
+
+mv_json_clause
+    : JSON '(' column_name (',' column_name)* ')' STORE AS '(' lob_storage_parameters* ')'
+    ;
+
+mv_xmltype_clause
+    : XMLTYPE COLUMN column_name STORE AS (CLOB | BLOB | OBJECT RELATIONAL)
     ;
 
 scoped_table_ref_constraint
@@ -3342,7 +3401,7 @@ unusable_editions_clause
     ;
 
 drop_materialized_view
-    : DROP MATERIALIZED VIEW tableview_name (PRESERVE TABLE)?
+    : DROP MATERIALIZED VIEW (IF EXISTS)? tableview_name (PRESERVE TABLE)?
     ;
 
 drop_materialized_view_log
@@ -3361,8 +3420,70 @@ oracle_namespace
     ;
 
 //https://docs.oracle.com/cd/E11882_01/server.112/e41084/statements_5001.htm#SQLRF01201
+// --- Oracle 23ai domain objects -------------------------------------------------
+create_domain
+    : CREATE USECASE? FLEXIBLE? DOMAIN (IF NOT EXISTS)? domain_name (
+        AS domain_body domain_attribute*
+        | '(' identifier (',' identifier)* ')' CHOOSE DOMAIN USING '(' column_definition (
+            ',' column_definition
+        )* ')' FROM expression
+    )
+    ;
+
+domain_body
+    : '(' domain_element (',' domain_element)* ')'
+    | ENUM '(' domain_enum_element (',' domain_enum_element)* ')'
+    | datatype domain_type_modifier?
+    ;
+
+domain_type_modifier
+    : COLLATE column_collation_name
+    | VALIDATE USING expression
+    ;
+
+domain_element
+    : column_name AS (datatype domain_type_modifier? | ENUM '(' domain_enum_element (',' domain_enum_element)* ')') domain_element_attribute*
+    ;
+
+domain_enum_element
+    : identifier ('=' (identifier | numeric))*
+    ;
+
+domain_element_attribute
+    : DEFAULT (ON NULL_)? (FOR (INSERT ONLY | INSERT AND UPDATE | UPDATE))? expression
+    | NOT NULL_
+    | NULL_
+    | STRICT
+    | inline_constraint
+    | annotations_clause
+    ;
+
+domain_attribute
+    : DEFAULT (ON NULL_)? (FOR (INSERT ONLY | INSERT AND UPDATE | UPDATE))? expression
+    | NOT NULL_
+    | NULL_
+    | STRICT
+    | CHECK '(' expression ')'
+    | DISPLAY expression
+    | ORDER expression
+    | annotations_clause
+    ;
+
+alter_domain
+    : ALTER DOMAIN (IF EXISTS)? domain_name (
+        ADD domain_attribute
+        | MODIFY domain_attribute
+        | DROP (DISPLAY | ORDER)
+        | annotations_clause
+    )
+    ;
+
+drop_domain
+    : DROP USECASE? DOMAIN (IF EXISTS)? domain_name (FORCE PRESERVE?)?
+    ;
+
 create_cluster
-    : CREATE CLUSTER cluster_name '(' column_name datatype SORT? (',' column_name datatype SORT?)* ')' (
+    : CREATE CLUSTER (IF NOT EXISTS)? cluster_name '(' column_name datatype SORT? (',' column_name datatype SORT?)* ')' (
         physical_attributes_clause
         | SIZE size_clause
         | TABLESPACE tablespace
@@ -3442,7 +3563,7 @@ create_table
         | DUPLICATED
         | IMMUTABLE? BLOCKCHAIN
         | IMMUTABLE
-    )? TABLE (schema_name '.')? table_name (IF NOT EXISTS)? (
+    )? TABLE (IF NOT EXISTS)? (schema_name '.')? table_name (IF NOT EXISTS)? (
         SHARING '=' (METADATA | EXTENDED? DATA | NONE)
     )? (relational_table | xmltype_table | object_table) memoptimize_read_write_clause? (
         PARENT tableview_name
@@ -3998,18 +4119,23 @@ ilm_policy_clause
     : ilm_compression_policy
     | ilm_tiering_policy
     | ilm_inmemory_policy
+    | ilm_optimize_policy
+    ;
+
+ilm_optimize_policy
+    : OPTIMIZE (ON function_name | ilm_after_on)
     ;
 
 ilm_compression_policy
-    : table_compression segment_group ilm_after_on
-    | ((ROW | COLUMN) STORE COMPRESS (ADVANCED | FOR QUERY)) ROW AFTER ilm_time_period OF NO MODIFICATION
+    : ((ROW | COLUMN) STORE)? COMPRESS (ADVANCED | FOR (OLTP | QUERY | ARCHIVE) (LOW | HIGH)?)? (
+        ROW
+        | SEGMENT
+        | GROUP
+    )? ilm_after_on?
     ;
 
 ilm_tiering_policy
-    : TIER TO tablespace (
-        segment_group? (ON function_name)?
-        | READ ONLY segment_group? ilm_after_on
-    )
+    : TIER TO tablespace (READ ONLY)? (SEGMENT | GROUP)? (ON function_name | ilm_after_on)?
     ;
 
 ilm_after_on
@@ -4365,7 +4491,7 @@ allow_or_disallow
 // Synonym DDL Clauses
 
 alter_synonym
-    : ALTER PUBLIC? SYNONYM (schema_name '.')? synonym_name (
+    : ALTER PUBLIC? SYNONYM (IF EXISTS)? (schema_name '.')? synonym_name (
         EDITIONABLE
         | NONEDITIONABLE
         | COMPILE
@@ -4374,7 +4500,7 @@ alter_synonym
 
 create_synonym
     // Synonym's schema cannot be specified for public synonyms
-    : CREATE (OR REPLACE)? PUBLIC SYNONYM synonym_name FOR (schema_name PERIOD)? schema_object_name (
+    : CREATE (OR REPLACE)? PUBLIC SYNONYM (IF NOT EXISTS)? synonym_name FOR (schema_name PERIOD)? schema_object_name (
         AT_SIGN link_name
     )?
     | CREATE (OR REPLACE)? SYNONYM (schema_name PERIOD)? synonym_name FOR (schema_name PERIOD)? schema_object_name (
@@ -4383,7 +4509,7 @@ create_synonym
     ;
 
 drop_synonym
-    : DROP PUBLIC? SYNONYM (schema_name '.')? synonym_name FORCE?
+    : DROP PUBLIC? SYNONYM (IF EXISTS)? (schema_name '.')? synonym_name FORCE?
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-SPFILE.html
@@ -4408,7 +4534,7 @@ comment_on_materialized
     ;
 
 alter_analytic_view
-    : ALTER ANALYTIC VIEW (schema_name '.')? av = id_expression (
+    : ALTER ANALYTIC VIEW (IF EXISTS)? (schema_name '.')? av = id_expression (
         RENAME TO id_expression
         | COMPILE
         | alter_add_cache_clause
@@ -4438,7 +4564,7 @@ alter_drop_cache_clause
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/ALTER-ATTRIBUTE-DIMENSION.html
 alter_attribute_dimension
-    : ALTER ATTRIBUTE DIMENSION (schema_name '.')? ad = id_expression (
+    : ALTER ATTRIBUTE DIMENSION (IF EXISTS)? (schema_name '.')? ad = id_expression (
         RENAME TO nad = id_expression
         | COMPILE
     )
@@ -4455,7 +4581,7 @@ alter_audit_policy
     ;
 
 alter_cluster
-    : ALTER CLUSTER cluster_name (
+    : ALTER CLUSTER (IF EXISTS)? cluster_name (
         physical_attributes_clause
         | SIZE size_clause
         | allocate_extent_clause
@@ -4465,12 +4591,12 @@ alter_cluster
     ;
 
 drop_analytic_view
-    : DROP ANALYTIC VIEW (schema_name '.')? av = id_expression
+    : DROP ANALYTIC VIEW (IF EXISTS)? (schema_name '.')? av = id_expression
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/DROP-ATTRIBUTE-DIMENSION.html
 drop_attribute_dimension
-    : DROP ATTRIBUTE DIMENSION (schema_name '.')? ad = id_expression
+    : DROP ATTRIBUTE DIMENSION (IF EXISTS)? (schema_name '.')? ad = id_expression
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/DROP-AUDIT-POLICY-Unified-Auditing.html
@@ -4484,7 +4610,7 @@ drop_flashback_archive
     ;
 
 drop_cluster
-    : DROP CLUSTER cluster_name (INCLUDING TABLES (CASCADE CONSTRAINTS)?)?
+    : DROP CLUSTER (IF EXISTS)? cluster_name (INCLUDING TABLES (CASCADE CONSTRAINTS)?)?
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/DROP-CONTEXT.html
@@ -4504,7 +4630,7 @@ drop_diskgroup
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/DROP-EDITION.html
 drop_edition
-    : DROP EDITION e = id_expression CASCADE?
+    : DROP EDITION (IF EXISTS)? e = id_expression CASCADE?
     ;
 
 truncate_cluster
@@ -5047,7 +5173,7 @@ role_identified_clause
     ;
 
 alter_table
-    : ALTER TABLE tableview_name (
+    : ALTER TABLE (IF EXISTS)? tableview_name (
         memoptimize_read_write_clause+ alter_table_body?
         | alter_table_body
     )
@@ -5060,6 +5186,8 @@ alter_table_body
 
 alter_table_action
     : alter_table_properties
+    | ilm_clause
+    | modify_table_default_attrs
     | constraint_clauses
     | column_clauses
     | alter_table_partitioning
@@ -5389,6 +5517,7 @@ modify_col_properties
         DEFAULT (ON NULL_)? expression
         | identity_clause
         | DROP IDENTITY
+        | DROP DOMAIN (PRESERVE CONSTRAINTS)?
     )? (ENCRYPT encryption_spec | DECRYPT)? inline_constraint* lob_storage_clause? annotations_clause?
     //TODO alter_xmlschema_clause
     ;
@@ -5443,16 +5572,16 @@ lob_storage_parameters
 
 lob_storage_clause
     : LOB (
-        '(' lob_item (',' lob_item)* ')' STORE AS (
-            (SECUREFILE | BASICFILE)
-            | '(' lob_storage_parameters* ')'
-        )+
-        | '(' lob_item ')' STORE AS (
-            (SECUREFILE | BASICFILE)
-            | lob_segname
-            | '(' lob_storage_parameters* ')'
-        )+
+        '(' lob_item (',' lob_item)* ')' STORE AS lob_storage_spec+
+        | '(' lob_item ')' STORE AS lob_storage_spec+
+        | '(' lob_item ')' '(' lob_storage_parameters* ')'
     )
+    ;
+
+lob_storage_spec
+    : (SECUREFILE | BASICFILE) lob_segname? ('(' lob_storage_parameters* ')')?
+    | lob_segname ('(' lob_storage_parameters* ')')?
+    | '(' lob_storage_parameters* ')'
     ;
 
 modify_lob_storage_clause
@@ -5556,7 +5685,10 @@ end_time_column
     ;
 
 column_definition
-    : column_name ((datatype | type_name) (COLLATE column_collation_name)?)? SORT? (
+    : DOMAIN domain_name '(' column_name (',' column_name)* ')' (
+        USING '(' column_name (',' column_name)* ')'
+    )?
+    | column_name ((datatype | type_name) (COLLATE column_collation_name)? (DOMAIN domain_name)?)? SORT? (
         VISIBLE
         | INVISIBLE
     )? (DEFAULT (ON NULL_)? expression | identity_clause)? (ENCRYPT encryption_spec)? (
@@ -6252,7 +6384,7 @@ query_block
     : SELECT (DISTINCT | UNIQUE | ALL)? selected_list into_clause? from_clause? where_clause? (
         hierarchical_query_clause
         | group_by_clause
-    )* model_clause? order_by_clause? offset_clause? fetch_clause?
+    )* window_clause? model_clause? order_by_clause? offset_clause? fetch_clause?
     ;
 
 selected_list
@@ -6627,6 +6759,9 @@ error_logging_reject_part
 
 dml_table_expression_clause
     : table_collection_expression
+    | graph_table_clause
+    | table_function
+    | vector_chunks_clause
     | '(' select_statement subquery_restriction_clause? ')'
     | tableview_name hierarchies_clause? sample_clause?
     | json_table_clause (AS identifier)?
@@ -6634,6 +6769,145 @@ dml_table_expression_clause
     // Deprecated Oracle 10/11 RELATIONAL alias for casting object-types to relational tables
     | {this.isVersion11()}? (RELATIONAL '(' tableview_name NOT XMLTYPE ')')
     ;
+
+// A table function used in a FROM clause: SELECT ... FROM fn(args)
+table_function
+    : function_name function_argument
+    ;
+
+// Oracle 23ai VECTOR_CHUNKS table function.
+vector_chunks_clause
+    : VECTOR_CHUNKS '(' expression vector_chunks_by_clause? ')' (AS? identifier)?
+    ;
+
+vector_chunks_by_clause
+    : BY (CHARS | CHARACTERS | WORDS)? vector_chunks_max_clause? vector_chunks_overlap_clause?
+        vector_chunks_split_clause? vector_chunks_language_clause? vector_chunks_normalize_clause? EXTENDED?
+    ;
+
+vector_chunks_max_clause
+    : MAX expression
+    ;
+
+vector_chunks_overlap_clause
+    : OVERLAP expression
+    ;
+
+vector_chunks_split_clause
+    : SPLIT (BY)? (
+        NONE
+        | BLANKLINE
+        | NEWLINE_
+        | SPACE_KEYWORD
+        | SENTENCE
+        | RECURSIVELY
+        | CUSTOM '(' expression (',' expression)* ')'
+    )
+    ;
+
+vector_chunks_language_clause
+    : LANGUAGE (identifier | DELIMITED_ID)
+    ;
+
+vector_chunks_normalize_clause
+    : NORMALIZE (ALL | NONE | '(' vector_chunks_normalize_option (',' vector_chunks_normalize_option)* ')')
+    ;
+
+vector_chunks_normalize_option
+    : WHITESPACE
+    | PUNCTUATION
+    | WIDECHAR
+    ;
+// --- Oracle 23ai SQL property graph queries ------------------------------------
+graph_table_clause
+    : GRAPH_TABLE '(' graph_reference graph_pattern graph_table_shape ')'
+    ;
+
+graph_reference
+    : (schema_name '.')? id_expression graph_as_of_clause?
+    ;
+
+graph_as_of_clause
+    : AS OF (
+        SCN expression
+        | TIMESTAMP expression
+        | PERIOD FOR column_name (SCN | TIMESTAMP) expression
+    )
+    ;
+
+graph_pattern
+    : MATCH graph_path_pattern (',' graph_path_pattern)* (WHERE expression)?
+    ;
+
+graph_path_pattern
+    : (identifier '=')? graph_path_expression
+    ;
+
+graph_path_expression
+    : graph_path_term+
+    ;
+
+graph_path_term
+    : graph_path_primary graph_pattern_quantifier?
+    ;
+
+graph_path_primary
+    : vertex_pattern
+    | edge_pattern
+    | '(' graph_path_expression (WHERE expression)? ')'
+    ;
+
+vertex_pattern
+    : '(' ')'
+    | '(' element_pattern_filler ')'
+    ;
+
+edge_pattern
+    : MINUS_SIGN edge_pattern_bracket? (MINUS_SIGN GREATER_THAN_OP)?
+    | LESS_THAN_OP MINUS_SIGN edge_pattern_bracket? (MINUS_SIGN GREATER_THAN_OP)?
+    | LESS_THAN_OP GREATER_THAN_OP
+    ;
+
+edge_pattern_bracket
+    : '[' ']'
+    | '[' element_pattern_filler ']'
+    ;
+
+element_pattern_filler
+    : identifier (IS graph_label_expression)? (WHERE expression)?
+    | IS graph_label_expression (WHERE expression)?
+    | WHERE expression
+    ;
+
+graph_label_expression
+    : identifier ('|' identifier)*
+    ;
+
+graph_pattern_quantifier
+    : '{' (UNSIGNED_INTEGER (',' UNSIGNED_INTEGER?)?)? '}'
+    ;
+
+graph_table_shape
+    : graph_table_rows_clause? graph_table_columns_clause
+    ;
+
+graph_table_rows_clause
+    : ONE ROW PER (
+        MATCH
+        | VERTEX '(' identifier ')'
+        | STEP '(' identifier ',' identifier ',' identifier ')' (IN '(' identifier (',' identifier)* ')')?
+    )
+    ;
+
+graph_table_columns_clause
+    : COLUMNS '(' graph_table_column (',' graph_table_column)* ')'
+    ;
+
+graph_table_column
+    : identifier '.' ASTERISK
+    | expression (AS identifier)?
+    ;
+
 
 table_collection_expression
     : (TABLE | THE) ('(' subquery ')' | '(' expression ')' outer_join_sign?)
@@ -6796,6 +7070,7 @@ unary_expression
 unary_expression_core
     : case_expression
     | quantified_expression
+    | json_constructor
     | standard_function
     | {this.IsNotNumericFunction()}? atom
     | implicit_cursor_expression
@@ -6892,7 +7167,7 @@ atom
     : bind_variable
     | constant
     | inquiry_directive
-    | general_element outer_join_sign?
+    | general_element json_accessor* outer_join_sign?
     | '(' subquery ')'
     | '(' expression ')' ('.' general_element_part)*
     | '(' expressions_ ')'
@@ -6926,25 +7201,49 @@ standard_function
     | {this.IsNotNumericFunction()}? other_function
     ;
 
-//see as https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/JSON_ARRAY.html#GUID-46CDB3AF-5795-455B-85A8-764528CEC43B
+// SQL/JSON functions.
+// References: Oracle SQL Language Reference, 23ai, "SQL/JSON Function ..." entries.
 json_function
-    : JSON_ARRAY '(' json_array_element (',' json_array_element)* json_on_null_clause? json_return_clause? STRICT? ')'
+    : JSON_ARRAY '(' (
+        select_only_statement
+        | json_array_element (',' json_array_element)* json_on_null_clause? json_return_clause? STRICT?
+    ) ')'
     | JSON_ARRAYAGG '(' expression (FORMAT JSON)? order_by_clause? json_on_null_clause? json_return_clause? STRICT? ')'
     | JSON_OBJECT '(' json_object_content ')'
-    | JSON_OBJECTAGG '(' KEY? expression VALUE expression ((NULL_ | ABSENT) ON NULL_)? (
-        RETURNING (VARCHAR2 ('(' UNSIGNED_INTEGER ( BYTE | CHAR)? ')')? | CLOB | BLOB)
-    )? STRICT? (WITH UNIQUE KEYS)? ')'
+    | JSON_OBJECTAGG '(' KEY? expression (FORMAT JSON)? VALUE expression (FORMAT JSON)? json_on_null_clause? json_return_clause? STRICT? (
+        WITH UNIQUE KEYS
+    )? ')'
     | JSON_QUERY '(' expression (FORMAT JSON)? ',' CHAR_STRING json_query_returning_clause json_query_wrapper_clause? json_query_on_error_clause?
         json_query_on_empty_clause? ')'
-    | JSON_SERIALIZE '(' concatenation (RETURNING json_query_return_type)? PRETTY? ASCII? TRUNCATE? (
-        (NULL_ | ERROR | EMPTY_ (ARRAY | OBJECT)) ON ERROR
-    )? ')'
-    | JSON_TRANSFORM '(' expression ',' json_transform_op (',' json_transform_op)* ')'
+    | JSON_SERIALIZE '(' expression json_return_clause? PRETTY? ASCII? ORDERED? TRUNCATE? json_on_error_clause? ')'
+    | JSON_TRANSFORM '(' expression ',' json_transform_op (',' json_transform_op)* json_transform_returning? ')'
     | JSON_VALUE '(' expression (FORMAT JSON)? (
-        ',' CHAR_STRING? json_value_return_clause? ((ERROR | NULL_ | DEFAULT literal)? ON ERROR)? (
-            (ERROR | NULL_ | DEFAULT literal)? ON EMPTY_
-        )? json_value_on_mismatch_clause? ')'
-    )?
+        ',' CHAR_STRING? json_value_return_clause? json_value_on_error_clause? json_value_on_empty_clause?
+            json_value_on_mismatch_clause*
+    )? ')'
+    | JSON_EXISTS '(' expression (FORMAT JSON)? ',' CHAR_STRING json_type_check_clause? json_exists_on_error_clause?
+        json_exists_on_empty_clause? ')'
+    | JSON_MERGEPATCH '(' expression ',' expression json_return_clause? PRETTY? ASCII? TRUNCATE? json_on_error_clause? ')'
+    | JSON_SCALAR '(' expression (SQL | JSON)? (NULL_ ON NULL_)? json_scalar_error_clause? (
+        EMPTY_ STRING ON NULL_
+    )? ')'
+    | JSON_EQUAL '(' expression ',' expression ((ERROR | TRUE | FALSE) ON ERROR)? ')'
+    ;
+
+json_on_error_clause
+    : (ERROR | NULL_ | EMPTY_ (ARRAY | OBJECT)?) ON ERROR
+    ;
+
+json_exists_on_error_clause
+    : (ERROR | TRUE | FALSE) ON ERROR
+    ;
+
+json_exists_on_empty_clause
+    : (ERROR | TRUE | FALSE | UNKNOWN) ON EMPTY_
+    ;
+
+json_scalar_error_clause
+    : (NULL_ | ERROR) ON ERROR
     ;
 
 json_object_content
@@ -6974,24 +7273,139 @@ json_on_null_clause
     ;
 
 json_return_clause
-    : RETURNING (VARCHAR2 ('(' UNSIGNED_INTEGER ( BYTE | CHAR)? ')')? | CLOB | BLOB)
+    : RETURNING (
+        VARCHAR2 ('(' UNSIGNED_INTEGER ( BYTE | CHAR)? ')')? (WITH TYPENAME)?
+        | CLOB (REFERENCE | VALUE)?
+        | BLOB (REFERENCE | VALUE)?
+        | JSON
+    )
     ;
 
+// --- JSON_TRANSFORM operations (Oracle 23ai SQL Language Reference, pp.577-585) ---
 json_transform_op
-    : REMOVE CHAR_STRING ((IGNORE | ERROR)? ON MISSING)?
-    | INSERT CHAR_STRING '=' CHAR_STRING ((REPLACE | IGNORE | ERROR) ON EXISTING)? (
-        (NULL_ | IGNORE | ERROR | REMOVE)? ON NULL_
-    )?
-    | REPLACE CHAR_STRING '=' CHAR_STRING ((CREATE | IGNORE | ERROR) ON MISSING)? (
-        (NULL_ | IGNORE | ERROR)? ON NULL_
-    )?
-    | expression (FORMAT JSON)?
-    | APPEND CHAR_STRING '=' CHAR_STRING ((CREATE | IGNORE | ERROR) ON MISSING)? (
-        (NULL_ | IGNORE | ERROR)? ON NULL_
-    )?
-    | SET CHAR_STRING '=' expression (FORMAT JSON)? ((REPLACE | IGNORE | ERROR) ON EXISTING)? (
-        (CREATE | IGNORE | ERROR) ON MISSING
-    )? ((NULL_ | IGNORE | ERROR)? ON NULL_)?
+    : REMOVE json_transform_path json_handler_missing?
+    | INSERT json_transform_path '=' json_transform_rhs json_handler_existing? json_handler_null? json_handler_empty?
+        json_handler_error?
+    | REPLACE json_transform_path '=' json_transform_rhs json_handler_missing? json_handler_null? json_handler_empty?
+        json_handler_error?
+    | SET json_transform_path '=' json_transform_rhs json_handler_existing? json_handler_missing? json_handler_null?
+        json_handler_empty? json_handler_error?
+    | APPEND json_transform_path '=' json_transform_rhs json_handler_missing? json_handler_mismatch? json_handler_null?
+        json_handler_empty?
+    | PREPEND json_transform_path '=' json_transform_rhs json_handler_missing? json_handler_mismatch? json_handler_null?
+        json_handler_empty?
+    | COPY json_transform_path '=' json_transform_rhs json_handler_missing? json_handler_null? json_handler_empty?
+    | MERGE json_transform_path '=' json_transform_rhs json_handler_missing? json_handler_mismatch? json_handler_null?
+        json_handler_empty?
+    | RENAME json_transform_path '=' json_transform_rhs json_handler_missing?
+    | INTERSECT json_transform_path '=' json_transform_rhs json_handler_missing? json_handler_null?
+    | MINUS json_transform_path '=' json_transform_rhs json_handler_missing? json_handler_null?
+    | UNION json_transform_path '=' json_transform_rhs json_handler_missing? json_handler_null?
+    | KEEP json_transform_path (',' json_transform_path)* json_handler_missing?
+    | ADD_SET json_transform_path '=' json_transform_rhs json_handler_missing? json_handler_null? json_handler_empty?
+        json_handler_if_present?
+    | REMOVE_SET json_transform_path '=' json_transform_rhs json_handler_missing? json_handler_null? json_handler_empty?
+        json_handler_if_absent?
+    | SORT json_transform_path (
+        REVERSE
+        | (ASC | DESC)? UNIQUE? (REMOVE NULLS)? (ORDER BY json_transform_sort_spec (',' json_transform_sort_spec)*)?
+            json_handler_missing? json_handler_mismatch? json_handler_empty? json_handler_error?
+    )
+    | CASE WHEN json_transform_path THEN '(' json_transform_op (',' json_transform_op)* ')' (
+        WHEN json_transform_path THEN '(' json_transform_op (',' json_transform_op)* ')'
+    )* (ELSE '(' json_transform_op (',' json_transform_op)* ')')? END
+    | NESTED PATH? json_transform_path '(' json_transform_op (',' json_transform_op)* ')'
+    ;
+
+json_transform_path
+    : CHAR_STRING
+    | '(' expression ')'
+    ;
+
+json_transform_sort_spec
+    : json_transform_path (ASC | DESC)?
+    ;
+
+json_transform_rhs
+    : PATH json_transform_path json_type_check_clause?
+    | expression (FORMAT JSON)? json_type_check_clause?
+    ;
+
+json_handler_existing
+    : (REPLACE | IGNORE | ERROR) ON EXISTING
+    ;
+
+json_handler_missing
+    : (CREATE | IGNORE | ERROR | NULL_) ON MISSING
+    ;
+
+json_handler_mismatch
+    : (CREATE | IGNORE | ERROR | NULL_) ON MISMATCH
+    ;
+
+json_handler_null
+    : (NULL_ | IGNORE | ERROR | REMOVE) ON NULL_
+    ;
+
+json_handler_empty
+    : (NULL_ | IGNORE | ERROR) ON EMPTY_
+    ;
+
+json_handler_error
+    : (IGNORE | ERROR) ON ERROR
+    ;
+
+json_handler_if_present
+    : IGNORE IF PRESENT
+    ;
+
+json_handler_if_absent
+    : IGNORE IF ABSENT
+    ;
+
+json_transform_returning
+    : RETURNING (
+        VARCHAR2 ('(' UNSIGNED_INTEGER ( BYTE | CHAR)? ')')?
+        | CLOB
+        | BLOB (REFERENCE | VALUE)?
+        | JSON
+        | BOOLEAN
+    )
+    ;
+
+// SQL/JSON object constructor: JSON { ... } (23ai).
+json_constructor
+    : JSON '{' (json_constructor_entry (',' json_constructor_entry)*)? '}'
+    ;
+
+json_constructor_entry
+    : KEY? CHAR_STRING (IS | ':') json_constructor_value json_constructor_tags?
+    | UNNEST '(' subquery ')'
+    | expression
+    ;
+
+json_constructor_value
+    : json_constructor
+    | '[' (subquery | json_constructor_entry (',' json_constructor_entry)*) ']'
+    | '(' subquery ')'
+    | expression
+    ;
+
+json_constructor_tags
+    : WITH (NOUPDATE | NOCHECK | ETAG)+
+    | AS FLEX COLUMN
+    ;
+
+// SQL/JSON path item accessors (23ai): t.j.a[0], [0 TO 2], [*]
+json_accessor
+    : '[' (
+        ASTERISK
+        | json_accessor_spec (',' json_accessor_spec)*
+    ) ']'
+    ;
+
+json_accessor_spec
+    : expression (TO expression)?
     ;
 
 json_column_clause
@@ -6999,21 +7413,28 @@ json_column_clause
     ;
 
 json_column_definition
-    : expression json_value_return_type? (EXISTS? PATH CHAR_STRING | TRUNCATE (PATH CHAR_STRING)?)? json_query_on_error_clause?
-        json_query_on_empty_clause?
+    : expression json_value_return_type? (EXISTS? PATH CHAR_STRING | TRUNCATE (PATH CHAR_STRING)?)? (
+        TYPE '(' (STRICT | LAX) ')'
+    )? json_query_on_error_clause? json_query_on_empty_clause?
     | expression json_query_return_type? TRUNCATE? FORMAT JSON json_query_wrapper_clause? PATH CHAR_STRING
     | NESTED PATH? expression ('[' ASTERISK ']')? json_column_clause
     | expression FOR ORDINALITY
     ;
 
 json_query_returning_clause
-    : (RETURNING json_query_return_type)? PRETTY? ASCII?
+    : (RETURNING json_query_return_type)? ((ALLOW | DISALLOW) SCALARS)? PRETTY? ASCII? json_type_check_clause?
+    ;
+
+json_type_check_clause
+    : TYPE '(' (STRICT | LAX) ')'
     ;
 
 json_query_return_type
     : VARCHAR2 ('(' UNSIGNED_INTEGER ( BYTE | CHAR)? ')')?
     | CLOB
-    | BLOB
+    | BLOB (REFERENCE | VALUE)?
+    | JSON
+    | VECTOR
     ;
 
 json_query_wrapper_clause
@@ -7041,6 +7462,14 @@ json_value_return_type
     | TIMESTAMP (WITH TIME ZONE)?
     | SDO_GEOMETRY
     | expression (USING CASESENSITIVE MAPPING)?
+    ;
+
+json_value_on_error_clause
+    : (ERROR | NULL_ | DEFAULT literal) ON ERROR
+    ;
+
+json_value_on_empty_clause
+    : (ERROR | NULL_ | DEFAULT literal) ON EMPTY_
     ;
 
 json_value_on_mismatch_clause
@@ -7167,10 +7596,19 @@ standard_prediction_function_keyword
     ;
 
 over_clause
-    : OVER '(' (
+    : OVER (identifier | '(' (
         query_partition_clause? (order_by_clause windowing_clause?)?
         | HIERARCHY th = id_expression OFFSET numeric (ACROSS ANCESTOR AT LEVEL id_expression)?
-    ) ')'
+    ) ')')
+    ;
+
+// Named analytic windows: WINDOW w AS (PARTITION BY ... ORDER BY ...)
+window_clause
+    : WINDOW window_specification (',' window_specification)*
+    ;
+
+window_specification
+    : identifier AS '(' query_partition_clause? order_by_clause? windowing_clause? ')'
     ;
 
 windowing_clause
@@ -7468,6 +7906,10 @@ exception_name
     : identifier ('.' id_expression)*
     ;
 
+domain_name
+    : identifier ('.' id_expression)?
+    ;
+
 function_name
     : identifier ('.' id_expression)?
     ;
@@ -7604,13 +8046,22 @@ argument
     ;
 
 type_spec
-    : datatype
+    : DOMAIN domain_name (VALIDATE | NOVALIDATE)?
+    | datatype
     | REF? type_name (PERCENT_ROWTYPE | PERCENT_TYPE)?
     ;
 
 datatype
     : native_datatype_element precision_part? (WITH LOCAL? TIME ZONE | CHARACTER SET char_set_name)?
     | INTERVAL (YEAR | DAY) ('(' expression ')')? TO (MONTH | SECOND) ('(' expression ')')?
+    | JSON json_type_modifier?
+    | DOMAIN domain_name
+    ;
+
+// Oracle 21c+ native JSON type modifier.
+// https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/Data-Types.html
+json_type_modifier
+    : '(' (ARRAY | OBJECT | SCALAR (NUMBER)?) ')'
     ;
 
 precision_part
@@ -7884,6 +8335,7 @@ regular_id
     : non_reserved_keywords_pre12c
     | non_reserved_keywords_in_12c
     | non_reserved_keywords_in_18c
+    | non_reserved_keywords_in_23ai
     | REGULAR_ID
     | AUDIT
     | ITEMS
@@ -8018,6 +8470,54 @@ regular_id
 non_reserved_keywords_in_18c
     : PERSISTABLE
     | POLYMORPHIC
+    ;
+
+// Oracle 23ai keywords that are not reserved and may still be identifiers.
+non_reserved_keywords_in_23ai
+    : ADD_SET
+    | ANY_VALUE
+    | APPROXIMATE
+    | BLANKLINE
+    | CHARS
+    | CUSTOM
+    | DISPLAY
+    | EDGE
+    | DESTINATION
+    | ENUM
+    | NORMALIZE
+    | OVERLAP
+    | PUNCTUATION
+    | RECURSIVELY
+    | SENTENCE
+    | STEP
+    | VERTEX
+    | WIDECHAR
+    | WORDS
+    | BOOLEAN_AND_AGG
+    | COVERAGE
+    | DOMAIN
+    | ETAG
+    | FLEXIBLE
+    | GRAPH_TABLE
+    | JSON_MERGEPATCH
+    | JSON_SCALAR
+    | LABELED
+    | MLE
+    | NODELETE
+    | NOUPDATE
+    | PREPEND
+    | REMOVE_SET
+    | SCALAR
+    | SCALARS
+    | SHA2_512
+    | TIME_BUCKET
+    | TYPENAME
+    | USECASE
+    | UNKNOWN
+    | VECTOR
+    | VECTOR_CHUNKS
+    | VECTOR_DIMS
+    | WINDOW
     ;
 
 non_reserved_keywords_in_12c
