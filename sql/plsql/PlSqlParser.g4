@@ -3311,7 +3311,7 @@ alter_materialized_view
         | deallocate_unused_clause
         | shrink_clause
         | annotations_clause
-        | EVALUATE USING CURRENT EDITION
+        | EVALUATE USING (CURRENT EDITION | NULL_ EDITION)
         | (cache_or_nocache)
     )? alter_iot_clauses? (USING INDEX physical_attributes_clause)? annotations_clause? (USING INDEX physical_attributes_clause)? alter_mv_option1? (
         enable_or_disable QUERY REWRITE unusable_editions_clause?
@@ -3393,11 +3393,7 @@ create_materialized_view_log
             | logging_clause
             | (CACHE | NOCACHE)
         )+
-    )? parallel_clause? new_values_clause? mv_log_purge_clause? (SHARING '=' (METADATA | NONE))? (
-        PARTITION BY (RANGE | LIST | HASH) '(' column_name (',' column_name)* ')' (
-            PARTITION partition_name range_values_clause?
-        )?
-    )? (
+    )? parallel_clause? table_partitioning_clauses? new_values_clause? mv_log_purge_clause? (SHARING '=' (METADATA | NONE))? (
         FOR (FAST REFRESH | SYNCHRONOUS REFRESH USING tableview_name)
     )? (
         WITH (','? ( OBJECT ID | PRIMARY KEY | ROWID | SEQUENCE | COMMIT SCN))* (
@@ -3565,7 +3561,7 @@ mv_xmltype_clause
     ;
 
 json_column_storage_clause
-    : JSON '(' column_name (',' column_name)* ')' STORE AS '(' lob_storage_parameters+ ')'
+    : JSON '(' column_name (',' column_name)* ')' STORE AS lob_storage_spec+
     ;
 
 scoped_table_ref_constraint
@@ -3999,7 +3995,9 @@ drop_dimension
     ;
 
 create_cluster
-    : CREATE CLUSTER (IF NOT EXISTS)? cluster_name '(' column_name datatype SORT? (',' column_name datatype SORT?)* ')' (
+    : CREATE CLUSTER (IF NOT EXISTS)? cluster_name '(' column_name datatype (COLLATE column_collation_name)? SORT? (
+        ',' column_name datatype (COLLATE column_collation_name)? SORT?
+    )* ')' (
         physical_attributes_clause
         | SIZE size_clause
         | TABLESPACE tablespace
@@ -5887,6 +5885,7 @@ modify_table_partition_action
     | shrink_clause
     | REBUILD? UNUSABLE LOCAL INDEXES
     | COALESCE SUBPARTITION (parallel_clause | allow_or_disallow CLUSTERING | update_index_clauses)*
+    | dependent_tables_clause
     ;
 
 split_table_partition
@@ -5927,7 +5926,7 @@ truncate_table_partition
 exchange_table_partition
     : EXCHANGE (PARTITION | SUBPARTITION) partition_name WITH TABLE tableview_name (
         (INCLUDING | EXCLUDING) INDEXES
-    )? ((WITH | WITHOUT) VALIDATION)? CASCADE? (UPDATE (GLOBAL | LOCAL)? INDEXES)?
+    )? ((WITH | WITHOUT) VALIDATION)? (EXCEPTIONS INTO tableview_name)? CASCADE? (UPDATE (GLOBAL | LOCAL)? INDEXES)?
     ;
 
 coalesce_table_partition
@@ -7364,7 +7363,7 @@ for_update_options
     ;
 
 update_statement
-    : UPDATE general_table_ref update_set_clause from_clause? where_clause? static_returning_clause? error_logging_clause? order_by_clause?
+    : UPDATE general_table_ref update_set_clause (from_clause | using_clause)? where_clause? static_returning_clause? error_logging_clause? order_by_clause?
     ;
 
 // Update Specific Clauses
@@ -7821,6 +7820,7 @@ relational_expression
         | ARRAY
         | SCALAR (NUMBER)?
     )? ((ALLOW | DISALLOW) SCALARS)?
+    | compound_expression IS NOT? (SOURCE | DESTINATION) OF compound_expression
     | compound_expression IS NOT? (TRUE | FALSE | UNKNOWN)
     | compound_expression
     ;
@@ -8057,8 +8057,9 @@ json_function
     | JSON_OBJECTAGG '(' KEY? expression (FORMAT JSON)? VALUE expression (FORMAT JSON)? json_on_null_clause? json_return_clause? STRICT? (
         WITH UNIQUE KEYS
     )? ')'
-    | JSON_QUERY '(' expression (FORMAT JSON)? ',' CHAR_STRING json_query_returning_clause json_query_wrapper_clause? json_query_on_error_clause?
-        json_query_on_empty_clause? json_query_on_mismatch_clause? ')'
+    | JSON_QUERY '(' expression (FORMAT JSON)? ',' CHAR_STRING json_query_returning_clause json_query_wrapper_clause? (
+        ((KEEP | OMIT) QUOTES (ON SCALAR STRING)?)?
+    ) json_query_on_error_clause? json_query_on_empty_clause? json_query_on_mismatch_clause? ')'
     | JSON_SERIALIZE '(' expression json_return_clause? PRETTY? ASCII? ORDERED? TRUNCATE? json_on_error_clause? ')'
     | JSON_TRANSFORM '(' expression ',' json_transform_op (',' json_transform_op)* json_transform_returning? ')'
     | JSON_VALUE '(' expression (FORMAT JSON)? (
@@ -8237,7 +8238,7 @@ json_constructor_value
     : json_constructor
     | json_object_constructor
     | '[' (subquery | json_constructor_value (',' json_constructor_value)*) ']'
-    | '(' subquery ')'
+    | '(' subquery subquery_restriction_clause? ')'
     | expression
     ;
 
@@ -8319,7 +8320,8 @@ json_value_return_type
     | TIMESTAMP (WITH TIME ZONE)?
     | DATE (PRESERVE TIME)?
     | SDO_GEOMETRY
-    | expression (USING CASESENSITIVE MAPPING)?
+    | (ALLOW | DISALLOW) BOOLEAN (TO NUMBER (CONVERSION)?)?
+    | expression (USING (CASESENSITIVE | CASE_SENSITIVE) MAPPING)?
     ;
 
 json_value_on_error_clause
@@ -8367,6 +8369,10 @@ other_function
     | regular_id function_argument over_clause?
     | APPROX_COUNT '(' (ASTERISK | expression (',' CHAR_STRING)?) ')'
     | APPROX_RANK '(' PARTITION BY expressions_ order_by_clause? ')'
+    | (APPROX_MEDIAN | APPROX_PERCENTILE | APPROX_SUM) '(' expression (DETERMINISTIC)? (
+        ',' CHAR_STRING
+    )* ')'
+    | TO_APPROX_PERCENTILE '(' expression (DETERMINISTIC)? ')' (WITHIN GROUP '(' order_by_clause ')')?
     | COUNT '(' (ASTERISK | (DISTINCT | UNIQUE | ALL)? concatenation) ')' over_clause?
     | (CAST | XMLCAST) '(' (MULTISET '(' subquery ')' | concatenation) AS type_spec (REFERENCE | VALUE)? (
         DEFAULT concatenation ON CONVERSION ERROR
@@ -8433,7 +8439,7 @@ other_function
     ;
 
 time_bucket_start_clause
-    : (START | END) (LAST DAY OF MONTH)? (ON OVERFLOW_ ERROR)?
+    : (START | END) (LAST DAY OF MONTH)? (ON OVERFLOW_ (ERROR | ROUND))?
     ;
 
 mining_function
@@ -9449,6 +9455,11 @@ non_reserved_keywords_in_23ai
     | ANY_VALUE
     | APPROX_COUNT
     | APPROX_RANK
+    | CASE_SENSITIVE
+    | APPROX_MEDIAN
+    | APPROX_PERCENTILE
+    | TO_APPROX_PERCENTILE
+    | APPROX_SUM
     | APPROXIMATE
     | BLANKLINE
     | CHAINS
@@ -9514,6 +9525,7 @@ non_reserved_keywords_in_23ai
     | NOINSERT
     | NOUPDATE
     | QUALIFY
+    | QUOTES
     | BOOLEAN_OR_AGG
     | BIT_AND_AGG
     | BIT_OR_AGG
