@@ -708,9 +708,10 @@ drop_package
     ;
 
 alter_package
-    : ALTER PACKAGE (IF EXISTS)? (schema_object_name '.')? package_name COMPILE DEBUG? (PACKAGE | BODY | SPECIFICATION)? compiler_parameters_clause* (
-        REUSE SETTINGS
-    )?
+    : ALTER PACKAGE (IF EXISTS)? (schema_object_name '.')? package_name (
+        (EDITIONABLE | NONEDITIONABLE)
+        | COMPILE DEBUG? (PACKAGE | BODY | SPECIFICATION)? compiler_parameters_clause* (REUSE SETTINGS)?
+    )
     ;
 
 create_package
@@ -800,7 +801,7 @@ drop_procedure
     ;
 
 alter_procedure
-    : ALTER PROCEDURE (IF EXISTS)? procedure_name COMPILE DEBUG? compiler_parameters_clause* (REUSE SETTINGS)?
+    : ALTER PROCEDURE (IF EXISTS)? procedure_name ((EDITIONABLE | NONEDITIONABLE) | COMPILE) DEBUG? compiler_parameters_clause* (REUSE SETTINGS)?
     ;
 
 function_body
@@ -2872,7 +2873,7 @@ create_java
         (IF NOT EXISTS)? (SOURCE | RESOURCE) (IF NOT EXISTS)? NAMED (schema_name '.')? pn = id_expression
         | CLASS (SCHEMA id_expression)?
     ) (SHARING '=' (METADATA | NONE))? invoker_rights_clause? (
-        RESOLVER '(' ('(' CHAR_STRING ','? (sn = id_expression | '-') ')')+ ')'
+        RESOLVER '(' java_resolver_entry+ ')'
     )? (
         USING (
             BFILE '(' d = id_expression ',' filename ')'
@@ -3489,7 +3490,9 @@ drop_operator
     ;
 
 create_operator
-    : CREATE (OR REPLACE)? OPERATOR (IF NOT EXISTS)? operator_name BINDING binding_clause (COMMA binding_clause)* (
+    : CREATE (OR REPLACE)? OPERATOR (IF NOT EXISTS)? operator_name (
+        SHARING '=' (METADATA | NONE)
+    )? BINDING binding_clause (COMMA binding_clause)* (
         SHARING '=' (METADATA | NONE)
     )?
     ;
@@ -3935,6 +3938,10 @@ comment_on_schema_object
 
 end_exec_statement
     : END MINUS_SIGN EXEC
+    ;
+
+java_resolver_entry
+    : '(' (CHAR_STRING | DELIMITED_ID) ','? (id_expression | '-') ')'
     ;
 
 // --- Oracle 23ai domain objects -------------------------------------------------
@@ -5768,6 +5775,7 @@ alter_mapping_table_op
 
 alter_table_action
     : alter_table_properties
+    | COALESCE
     | json_column_storage_clause
     | DROP CLUSTERING
     | NOT? FOR STAGING
@@ -6581,7 +6589,7 @@ invoker_rights_clause
 call_spec
     : java_spec
     | c_spec
-    | MLE MODULE (schema_name '.')? id_expression SIGNATURE CHAR_STRING
+    | MLE MODULE (schema_name '.')? id_expression (ENV (schema_name '.')? id_expression)? SIGNATURE CHAR_STRING
     ;
 
 // Call Spec Specific Clauses
@@ -8083,7 +8091,7 @@ json_function
     | JSON_VALUE '(' expression (FORMAT JSON)? (
         ',' CHAR_STRING? json_value_return_clause? json_value_on_error_clause? json_value_on_empty_clause?
             json_value_on_mismatch_clause*
-    )? ')'
+    )? xml_passing_clause? ')'
     | JSON_EXISTS '(' expression (FORMAT JSON)? ',' CHAR_STRING json_type_check_clause? json_exists_on_error_clause?
         json_exists_on_empty_clause? xml_passing_clause? ')'
     | JSON_MERGEPATCH '(' expression ',' expression json_return_clause? PRETTY? ASCII? TRUNCATE? json_on_error_clause? ')'
@@ -8289,7 +8297,7 @@ json_column_definition
     : expression json_value_return_type? (EXISTS? PATH CHAR_STRING | TRUNCATE (PATH CHAR_STRING)?)? (
         TYPE '(' (STRICT | LAX) ')'
     )? (json_query_on_error_clause | json_query_on_empty_clause)*
-    | expression json_query_return_type? TRUNCATE? FORMAT JSON json_query_wrapper_clause? PATH CHAR_STRING
+    | expression json_query_return_type? TRUNCATE? FORMAT JSON ((ALLOW | DISALLOW) SCALARS)? json_query_wrapper_clause? PATH CHAR_STRING
     | NESTED PATH? expression ('[' ASTERISK ']')? json_column_clause
     | expression FOR ORDINALITY
     ;
