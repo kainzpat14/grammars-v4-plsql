@@ -1879,7 +1879,7 @@ add_hash_index_partition
     ;
 
 coalesce_index_partition
-    : COALESCE PARTITION parallel_clause?
+    : COALESCE (PARTITION parallel_clause? | CLEANUP)?
     ;
 
 modify_index_partition
@@ -2880,6 +2880,7 @@ constraint_state
         | (RELY | NORELY)
         | (ENABLE | DISABLE)
         | (VALIDATE | NOVALIDATE)
+        | (PRECHECK | NOPRECHECK)
         | using_index_clause
     )+
     ;
@@ -5409,6 +5410,11 @@ alter_table_body
 
 alter_table_action
     : alter_table_properties
+    | overflow_alter_clause
+    | modify_opaque_type_clause
+    | rename_lob_clause
+    | modify_varray_clause
+    | set_subpartition_template_clause
     | ilm_clause
     | modify_table_default_attrs
     | constraint_clauses
@@ -5457,6 +5463,11 @@ add_table_partition
         range_partition_desc
         | list_partition_desc
         | PARTITION partition_name? (TABLESPACE tablespace)? key_compression? UNUSABLE?
+        | OVERFLOW_ (
+            TABLESPACE tablespace
+            | '(' partitioning_storage_clause (',' partitioning_storage_clause)* ')'
+            | segment_attributes_clause
+        )+
     )
     ;
 
@@ -5467,23 +5478,80 @@ drop_table_partition
     ;
 
 merge_table_partition
-    : MERGE PARTITION partition_name AND partition_name INTO PARTITION partition_name
+    : MERGE (
+        PARTITION partition_name AND partition_name
+        | PARTITIONS partition_name (',' partition_name)+
+        | SUBPARTITION partition_name AND partition_name
+        | SUBPARTITIONS partition_name (',' partition_name)+
+    ) INTO (PARTITION | SUBPARTITION) partition_name (
+        update_index_clauses
+        | allow_or_disallow CLUSTERING
+        | ONLINE
+        | parallel_clause
+        | dependent_tables_clause
+    )*
+    ;
+
+dependent_tables_clause
+    : DEPENDENT TABLES '(' dependent_table (',' dependent_table)* ')'
+    ;
+
+dependent_table
+    : tableview_name '(' (PARTITION | SUBPARTITION) partition_name (',' (PARTITION | SUBPARTITION) partition_name)* ')'
     ;
 
 modify_table_partition
-    : MODIFY (PARTITION | SUBPARTITION) partition_name ((ADD | DROP) list_values_clause)? (
-        ADD range_subpartition_desc
-    )? (REBUILD? UNUSABLE LOCAL INDEXES)? shrink_clause?
+    : MODIFY (PARTITION | SUBPARTITION) partition_name modify_table_partition_action+
+    ;
+
+modify_table_partition_action
+    : (ADD | DROP) list_values_clause
+    | ADD range_subpartition_desc
+    | ADD list_subpartition_desc
+    | ADD individual_hash_subparts
+    | read_only_clause
+    | indexing_clause
+    | segment_attributes_clause
+    | table_compression
+    | key_compression
+    | inmemory_table_clause
+    | ilm_clause
+    | deferred_segment_creation
+    | OVERFLOW_ segment_attributes_clause?
+    | lob_default_attr
+    | lob_storage_clause
+    | varray_col_properties
+    | nested_table_col_properties
+    | allocate_extent_clause
+    | deallocate_unused_clause
+    | shrink_clause
+    | REBUILD? UNUSABLE LOCAL INDEXES
+    | COALESCE SUBPARTITION
     ;
 
 split_table_partition
-    : SPLIT partition_extended_names (
-        AT '(' literal (',' literal)* ')' INTO '(' range_partition_desc (',' range_partition_desc)* ')'
-        | INTO '(' (
-            range_partition_desc (',' range_partition_desc)*
-            | list_partition_desc (',' list_partition_desc)*
-        ) ')'
-    ) (update_global_index_clause | update_index_clauses | ONLINE)?
+    : SPLIT (partition_extended_names | subpartition_extended_names) (
+        AT '(' literal (',' literal)* ')'
+        | VALUES '(' expressions_ ')'
+    )? INTO '(' (
+        range_partition_desc (',' range_partition_desc)*
+        | list_partition_desc (',' list_partition_desc)*
+        | range_subpartition_desc (',' range_subpartition_desc)*
+        | list_subpartition_desc (',' list_subpartition_desc)*
+        | individual_hash_subparts (',' individual_hash_subparts)*
+    ) ')' nested_table_split_part_clause* (
+        update_global_index_clause
+        | update_index_clauses
+        | ONLINE
+        | allow_or_disallow CLUSTERING
+        | parallel_clause
+    )*
+    ;
+
+nested_table_split_part_clause
+    : NESTED TABLE column_name INTO '(' (PARTITION | SUBPARTITION) partition_name (
+        ',' (PARTITION | SUBPARTITION) partition_name
+    )* ')'
     ;
 
 truncate_table_partition
@@ -5493,9 +5561,9 @@ truncate_table_partition
     ;
 
 exchange_table_partition
-    : EXCHANGE PARTITION partition_name WITH TABLE tableview_name ((INCLUDING | EXCLUDING) INDEXES)? (
-        (WITH | WITHOUT) VALIDATION
-    )?
+    : EXCHANGE (PARTITION | SUBPARTITION) partition_name WITH TABLE tableview_name (
+        (INCLUDING | EXCLUDING) INDEXES
+    )? ((WITH | WITHOUT) VALIDATION)? CASCADE? (UPDATE INDEXES)?
     ;
 
 coalesce_table_partition
@@ -5522,6 +5590,32 @@ move_table_partition
 filter_condition
     : INCLUDING ROWS where_clause
     ;
+overflow_alter_clause
+    : OVERFLOW_ (
+        allocate_extent_clause
+        | deallocate_unused_clause
+        | shrink_clause
+        | segment_attributes_clause
+        | partitioning_storage_clause
+    )+
+    ;
+
+modify_opaque_type_clause
+    : MODIFY OPAQUE TYPE column_name STORE '(' type_name (',' type_name)* ')' UNPACKED?
+    ;
+
+rename_lob_clause
+    : RENAME LOB '(' column_name ')' lob_segname TO lob_segname
+    ;
+
+modify_varray_clause
+    : MODIFY VARRAY varray_item '(' (SHRINK SPACE_KEYWORD | allocate_extent_clause | deallocate_unused_clause) ')'
+    ;
+
+set_subpartition_template_clause
+    : SET subpartition_template
+    ;
+
 
 rename_table_partition
     : RENAME (partition_extended_names | subpartition_extended_names) TO partition_name
@@ -8783,6 +8877,8 @@ non_reserved_keywords_in_23ai
     | NOINSERT
     | NOUPDATE
     | PREPEND
+    | PRECHECK
+    | NOPRECHECK
     | REMOVE_SET
     | SCALAR
     | SCALARS
