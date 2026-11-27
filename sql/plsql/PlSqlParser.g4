@@ -718,7 +718,7 @@ alter_package
 create_package
     : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PACKAGE (IF NOT EXISTS)? (schema_object_name '.')? package_name (
         SHARING '=' (METADATA | NONE)
-    )? invoker_rights_clause? (
+    )? invoker_rights_clause? default_collation_clause? (
         IS
         | AS
     ) package_obj_spec* END package_name?
@@ -831,7 +831,7 @@ procedure_body
 create_procedure_body
     : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PROCEDURE (IF NOT EXISTS)? procedure_name (
         '(' parameter (',' parameter)* ')'
-    )? (SHARING '=' (METADATA | NONE))? invoker_rights_clause? (PARALLEL_ENABLE | DETERMINISTIC)* (IS | AS) (
+    )? (SHARING '=' (METADATA | NONE))? invoker_rights_clause? default_collation_clause? (PARALLEL_ENABLE | DETERMINISTIC)* (IS | AS) (
         DECLARE? seq_of_declare_specs? body
         | call_spec
         | EXTERNAL
@@ -1127,7 +1127,7 @@ sqlj_object_type
     ;
 
 type_body
-    : BODY type_name (IS | AS) (type_body_elements)+ END
+    : BODY type_name (SHARING '=' (METADATA | NONE))? (IS | AS) (type_body_elements)+ END
     ;
 
 type_body_elements
@@ -1557,7 +1557,7 @@ analytic_key_item
     ;
 
 analytic_over_clause
-    : OVER '(' HIERARCHY id_expression analytic_over_body? ')'
+    : OVER '(' HIERARCHY id_expression (OFFSET numeric)? analytic_over_body? ')'
     ;
 
 analytic_over_body
@@ -2085,7 +2085,7 @@ modify_index_partition
         modify_index_partitions_ops+
         | PARAMETERS '(' odci_parameters ')'
         | COALESCE (parallel_clause | CLEANUP)?
-        | CLEANUP (ONLY)?
+        | CLEANUP ONLY?
         | UPDATE BLOCK REFERENCES
         | UNUSABLE ((DEFERRED | IMMEDIATE) INVALIDATION)? ONLINE?
     )
@@ -2537,7 +2537,7 @@ function_association
     ;
 
 indextype_name
-    : id_expression
+    : (schema_name '.')? id_expression
     ;
 
 using_statistics_type
@@ -3428,9 +3428,9 @@ create_materialized_view_log
     )? (
         WITH (','? ( OBJECT ID | PRIMARY KEY | ROWID | SEQUENCE | COMMIT SCN))* (
             '(' ( ','? regular_id)+ ')'
-        )? new_values_clause? mv_log_purge_clause? (
+        )? (
             ',' (OBJECT ID | PRIMARY KEY | ROWID | SEQUENCE)
-        )*
+        )* new_values_clause? mv_log_purge_clause?
     )*
     ;
 
@@ -3518,7 +3518,7 @@ create_operator
     ;
 
 binding_clause
-    : LEFT_PAREN datatype (COMMA datatype)* RIGHT_PAREN RETURN LEFT_PAREN? datatype RIGHT_PAREN? implementation_clause? using_function_clause
+    : LEFT_PAREN (datatype | (schema_name '.')? id_expression) (COMMA (datatype | (schema_name '.')? id_expression))* RIGHT_PAREN RETURN LEFT_PAREN? (datatype | (schema_name '.')? id_expression) RIGHT_PAREN? implementation_clause? using_function_clause
     ;
 
 add_binding_clause
@@ -3970,6 +3970,10 @@ end_exec_statement
 
 java_resolver_entry
     : '(' (CHAR_STRING | DELIMITED_ID) ','? (id_expression | '-') ')'
+    ;
+
+fuzzy_match_option
+    : identifier
     ;
 
 // --- Oracle 23ai domain objects -------------------------------------------------
@@ -5982,6 +5986,8 @@ split_table_partition
         | ONLINE
         | allow_or_disallow CLUSTERING
         | parallel_clause
+        | dependent_tables_clause
+        | INCLUDING ROWS where_clause
     )*
     ;
 
@@ -6569,7 +6575,7 @@ evaluation_edition_clause
 
 nested_table_col_properties
     : NESTED TABLE (nested_item | COLUMN_VALUE) substitutable_column_clause? (LOCAL | GLOBAL)? STORE AS tableview_name (
-        '(' ('(' object_properties ')' | physical_properties | column_properties)+ ')'
+        '(' (('(' object_properties ')') | oid_clause | physical_properties | column_properties)+ ')'
     )? (RETURN AS? (LOCATOR | VALUE))?
     ;
 
@@ -8477,6 +8483,9 @@ other_function
         ',' CHAR_STRING
     )* ')' (WITHIN GROUP '(' order_by_clause ')')?
     | APPROX_PERCENTILE_DETAIL '(' expression (DETERMINISTIC)? ')'
+    | FUZZY_MATCH '(' fuzzy_match_option ',' expression ',' expression (
+        ',' fuzzy_match_option numeric
+    )? ')'
     | TO_APPROX_PERCENTILE '(' expression (DETERMINISTIC)? ')' (WITHIN GROUP '(' order_by_clause ')')?
     | COUNT '(' (ASTERISK | (DISTINCT | UNIQUE | ALL)? concatenation) ')' over_clause?
     | (CAST | XMLCAST) '(' (MULTISET '(' subquery ')' | concatenation) AS type_spec (REFERENCE | VALUE)? (
@@ -9104,19 +9113,19 @@ respect_or_ignore_nulls
     ;
 
 argument
-    : (identifier '=' '>')? (FINAL | RUNNING)? expression
+    : expression (
+        PARTITION BY '(' column_name (',' column_name)* ')' (
+            ORDER BY '(' order_by_elements ')'
+        )?
+        | ORDER BY '(' order_by_elements ')'
+    )
+    | (identifier '=' '>')? (FINAL | RUNNING)? expression
     | (DISTINCT | ALL | UNIQUE) (FINAL | RUNNING)? expression
     | (
         FOR index_name IN lower_bound range_separator = '..' upper_bound (INDEX expression)?
         | expression
     ) '=' '>' expression
     | identifier datatype
-    | expression (
-        PARTITION BY '(' column_name (',' column_name)* ')' (
-            ORDER BY '(' order_by_elements ')'
-        )?
-        | ORDER BY '(' order_by_elements ')'
-    )
     | ASTERISK
     ;
 
@@ -9602,6 +9611,7 @@ non_reserved_keywords_in_23ai
     | DOT
     | EUCLIDEAN
     | FROM_VECTOR
+    | FUZZY_MATCH
     | GRAPH
     | HAMMING
     | HNSW

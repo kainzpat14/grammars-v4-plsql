@@ -699,6 +699,7 @@ FREELISTS                      : 'FREELISTS';
 FREEPOOLS                      : 'FREEPOOLS';
 FRESH                          : 'FRESH';
 FROM                           : 'FROM';
+FUZZY_MATCH                    : 'FUZZY_MATCH';
 FROM_VECTOR                    : 'FROM_VECTOR';
 FROM_TZ                        : 'FROM_TZ';
 FULL                           : 'FULL';
