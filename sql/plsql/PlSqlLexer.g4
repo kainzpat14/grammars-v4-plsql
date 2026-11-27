@@ -685,6 +685,7 @@ FREELISTS                      : 'FREELISTS';
 FREEPOOLS                      : 'FREEPOOLS';
 FRESH                          : 'FRESH';
 FROM                           : 'FROM';
+FROM_VECTOR                    : 'FROM_VECTOR';
 FROM_TZ                        : 'FROM_TZ';
 FULL                           : 'FULL';
 FULL_OUTER_JOIN_TO_OUTER       : 'FULL_OUTER_JOIN_TO_OUTER';

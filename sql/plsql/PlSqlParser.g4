@@ -224,6 +224,7 @@ sql_unit
     | purge_statement
     | rename_object
     | revoke_statement
+    | set_role_statement
     | transaction_control_statements
     | truncate_cluster
     | truncate_table
@@ -554,7 +555,7 @@ match_string
 create_function_body
     : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? FUNCTION (IF NOT EXISTS)? function_name (
         '(' parameter (',' parameter)* ')'
-    )? RETURN type_spec (SHARING '=' (METADATA | NONE))? (
+    )? RETURN type_spec (SQL_MACRO '(' (SCALAR | TABLE | identifier)? ')')? (SHARING '=' (METADATA | NONE))? (
         invoker_rights_clause
         | accessible_by_clause
         | default_collation_clause
@@ -2066,9 +2067,11 @@ split_index_partition
 index_partition_description
     : PARTITION (
         partition_name (
-            (segment_attributes_clause | key_compression)+
+            (segment_attributes_clause | key_compression)* (USABLE | UNUSABLE)?
             | PARAMETERS '(' odci_parameters ')'
-        ) UNUSABLE?
+        )?
+        | USABLE
+        | UNUSABLE
     )?
     ;
 
@@ -3700,7 +3703,7 @@ duality_field_name
     ;
 
 duality_view_annotation_arg
-    : identifier ':' duality_view_annotation_value
+    : (identifier | FROM) ':' duality_view_annotation_value
     ;
 
 duality_view_annotation_value
@@ -3861,6 +3864,10 @@ merge_partition_selector
 
 comment_on_edition
     : COMMENT ON EDITION id_expression IS quoted_string
+    ;
+
+set_role_statement
+    : SET ROLE (NONE | ALL (EXCEPT role_name (',' role_name)*)? | role_name (',' role_name)*)
     ;
 
 // --- Oracle 23ai domain objects -------------------------------------------------
@@ -4028,7 +4035,7 @@ xmltype_virtual_columns
     ;
 
 xmltype_column_properties
-    : XMLTYPE COLUMN? column_name xmltype_storage? xmlschema_spec?
+    : XMLTYPE COLUMN? column_name xmltype_storage? xmlschema_spec? xmltype_storage*
     ;
 
 xmltype_storage
@@ -4112,7 +4119,7 @@ immutable_row_version_clause
     ;
 
 immutable_table_no_delete_clause
-    : NO DELETE (LOCKED? | UNTIL numeric DAYS AFTER INSERT LOCKED?)
+    : NO DELETE (LOCKED? | UNTIL numeric DAYS AFTER INSERT LOCKED?) (VERSION id_expression)?
     ;
 
 blockchain_table_clauses
@@ -4410,6 +4417,7 @@ range_values_clause
 range_values_list
     : literal (',' literal)*
     | TIMESTAMP literal (',' TIMESTAMP literal)*
+    | DATE literal (',' DATE literal)*
     ;
 
 list_values_clause
@@ -5900,6 +5908,7 @@ alter_table_properties_1
         | (CACHE | NOCACHE)
         | result_cache_clause
         | TEXT '(' column_name (',' column_name)* ')'
+        | SET STORE IN '(' tablespace (',' tablespace)* ')'
         | upgrade_table_clause
         | records_per_block_clause
         | parallel_clause
@@ -6640,6 +6649,9 @@ cursor_loop_param
     | record_name type_spec IN (cursor_name ('(' expressions_? ')')? | '(' select_statement ')')
     | record_name IN (cursor_name ('(' expressions_? ')')? | '(' select_statement ')')
     | record_name IN PAIRS OF '(' (cursor_name | EXECUTE IMMEDIATE expression) ')'
+    | index_name (',' index_name)* IN PAIRS OF (cursor_name | EXECUTE IMMEDIATE expression) (
+        ',' PAIRS OF (cursor_name | EXECUTE IMMEDIATE expression)
+    )*
     | index_name ',' record_name type_spec IN PAIRS OF '(' (cursor_name | EXECUTE IMMEDIATE expression) ')'
     ;
 
@@ -7243,7 +7255,7 @@ insert_statement
 
 single_table_insert
     : insert_into_clause (values_clause static_returning_clause? | select_statement) error_logging_clause?
-    | insert_into_clause SET update_set_clause where_clause? static_returning_clause? error_logging_clause?
+    | insert_into_clause update_set_clause where_clause? static_returning_clause? error_logging_clause?
     ;
 
 multi_table_insert
@@ -7945,7 +7957,7 @@ json_object_entry
         | expression
         | identifier '.' ASTERISK
         | ASTERISK
-    ) (FORMAT JSON)?
+    ) (FORMAT JSON)? (WITH TYPENAME)?
     ;
 
 json_table_clause
@@ -8199,7 +8211,7 @@ listagg_overflow_clause
 
 other_function
     : over_clause_keyword function_argument_analytic over_clause?
-    | /*TODO stantard_function_enabling_using*/ regular_id function_argument_modeling using_clause?
+    | /*TODO stantard_function_enabling_using*/ regular_id function_argument_modeling using_clause? over_clause?
     | COUNT '(' (ASTERISK | (DISTINCT | UNIQUE | ALL)? concatenation) ')' over_clause?
     | (CAST | XMLCAST) '(' (MULTISET '(' subquery ')' | concatenation) AS type_spec (REFERENCE | VALUE)? (
         DEFAULT concatenation ON CONVERSION ERROR
@@ -8251,6 +8263,7 @@ other_function
     | TIME CHAR_STRING
     | VECTOR '(' (expression | ASTERISK) (',' (expression | identifier | ASTERISK))* ')'
     | VECTOR_EMBEDDING '(' expression USING expression (',' expression)* (AS identifier)? ')'
+    | FROM_VECTOR '(' expression (RETURNING type_spec)? ')'
     | VECTOR_SERIALIZE '(' expression (RETURNING type_spec)? ')'
     | TIME_BUCKET '(' expression ',' expression ',' expression (
         ',' time_bucket_start_clause
@@ -8808,6 +8821,7 @@ respect_or_ignore_nulls
 argument
     : (identifier '=' '>')? expression
     | (DISTINCT | ALL) expression
+    | ASTERISK
     ;
 
 type_spec
@@ -9266,6 +9280,7 @@ non_reserved_keywords_in_23ai
     | DISTANCE
     | DOT
     | EUCLIDEAN
+    | FROM_VECTOR
     | GRAPH
     | HAMMING
     | HNSW
