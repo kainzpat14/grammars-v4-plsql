@@ -567,6 +567,8 @@ create_function_body
         | PIPELINED
         | DETERMINISTIC
         | SHARD_ENABLE
+        | EDITIONABLE
+        | NONEDITIONABLE
     )* (
         ((IS | AS) (DECLARE? seq_of_declare_specs? body | call_spec))
         | aggregate_clause
@@ -719,7 +721,7 @@ alter_package
 create_package
     : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PACKAGE (IF NOT EXISTS)? (schema_object_name '.')? package_name (
         SHARING '=' (METADATA | NONE)
-    )? invoker_rights_clause? default_collation_clause? (
+    )? invoker_rights_clause? default_collation_clause? accessible_by_clause? (
         IS
         | AS
     ) package_obj_spec* END package_name?
@@ -749,7 +751,8 @@ package_obj_spec
 
 procedure_spec
     : PROCEDURE identifier ('(' parameter ( ',' parameter)* ')')? (
-        accessible_by_clause
+        invoker_rights_clause
+        | accessible_by_clause
         | PARALLEL_ENABLE
         | DETERMINISTIC
     )* (AS call_spec)? ';'
@@ -923,7 +926,7 @@ alter_trigger
 create_trigger
     : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TRIGGER (IF NOT EXISTS)? trigger_name (
         SHARING '=' (METADATA | NONE)
-    )? (
+    )? default_collation_clause? (
         simple_dml_trigger
         | compound_dml_trigger
         | non_dml_trigger
@@ -959,7 +962,7 @@ non_dml_trigger
 
 trigger_body
     : compound_trigger_block
-    | CALL identifier
+    | CALL routine_name function_argument?
     | trigger_block
     ;
 
@@ -976,6 +979,8 @@ timing_point_section
     | EDITIONABLE? bk = BEFORE EACH ROW trigger_when_clause? IS tps_block BEFORE EACH ROW ';'
     | EDITIONABLE? ak = AFTER STATEMENT trigger_when_clause? IS tps_block AFTER STATEMENT ';'
     | EDITIONABLE? ak = AFTER EACH ROW trigger_when_clause? IS tps_block AFTER EACH ROW ';'
+    | EDITIONABLE? INSTEAD OF EACH ROW trigger_when_clause? IS tps_block INSTEAD OF EACH ROW ';'
+    | EDITIONABLE? INSTEAD OF STATEMENT trigger_when_clause? IS tps_block INSTEAD OF STATEMENT ';'
     ;
 
 non_dml_event
@@ -1035,7 +1040,8 @@ alter_type
     : ALTER TYPE (IF EXISTS)? type_name (
         (EDITIONABLE | NONEDITIONABLE)
         | compile_type_clause
-        | replace_type_clause
+        | replace_type_clause (NOT? FINAL | NOT? INSTANTIABLE)?
+        | RESET
         | alter_method_spec
         | alter_attribute_definition
         | alter_collection_clauses
@@ -1100,7 +1106,7 @@ accessible_by_item
 
 // Type body (PL/SQL, has END) — requires semicolon, solidus optional after
 create_type_body
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TYPE BODY? (IF NOT EXISTS)? type_body (
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TYPE type_body (
         SHARING '=' (METADATA | NONE)
     )?
     ;
@@ -1108,7 +1114,12 @@ create_type_body
 // Create Type Specific Clauses
 
 type_definition
-    : type_name (SHARING '=' (METADATA | NONE))? (OID CHAR_STRING)? FORCE? object_type_def?
+    : type_name (SHARING '=' (METADATA | NONE))? (OID CHAR_STRING)? FORCE? (
+        REPLACE
+        | invoker_rights_clause
+        | accessible_by_clause
+        | default_collation_clause
+    )* object_type_def?
     ;
 
 object_type_def
@@ -1134,7 +1145,7 @@ sqlj_object_type
     ;
 
 type_body
-    : BODY type_name (SHARING '=' (METADATA | NONE))? (IS | AS) (type_body_elements)+ END
+    : BODY (IF NOT EXISTS)? type_name (SHARING '=' (METADATA | NONE))? (IS | AS) (type_body_elements)+ END
     ;
 
 type_body_elements
@@ -1156,14 +1167,22 @@ proc_decl_in_type
         (
             '(' type_elements_parameter (',' type_elements_parameter)* ')'
         )?
-        (IS | AS) (call_spec | DECLARE? seq_of_declare_specs? body ';')
+        (IS | AS) (call_spec | DECLARE? seq_of_declare_specs? body ';') ';'?
     ;
 
 func_decl_in_type
     : FUNCTION function_name ('(' type_elements_parameter (',' type_elements_parameter)* ')')? RETURN type_spec (
+        DETERMINISTIC
+        | PIPELINED
+        | RESULT_CACHE
+        | parallel_enable_clause
+        | accessible_by_clause
+        | invoker_rights_clause
+        | SHARD_ENABLE
+    )* (
         IS
         | AS
-    ) (call_spec | DECLARE? seq_of_declare_specs? body ';')
+    ) (call_spec | DECLARE? seq_of_declare_specs? body ';') ';'?
     ;
 
 constructor_declaration
@@ -1171,7 +1190,7 @@ constructor_declaration
         (
             '(' (SELF IN OUT type_spec ',')? (type_elements_parameter (',' type_elements_parameter)*)? ')'
         )?
-      RETURN SELF AS RESULT (IS | AS) (call_spec | DECLARE? seq_of_declare_specs? body ';')
+      RETURN SELF AS RESULT (IS | AS) (call_spec | DECLARE? seq_of_declare_specs? body ';') ';'?
     ;
 
 // Common Type Clauses
@@ -2100,7 +2119,7 @@ modify_index_partition
         | CLEANUP ONLY?
         | UPDATE BLOCK REFERENCES
         | UNUSABLE ((DEFERRED | IMMEDIATE) INVALIDATION)? ONLINE?
-    )
+    )?
     ;
 
 modify_index_partitions_ops
@@ -2813,7 +2832,7 @@ container_clause
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/REVOKE.html
 revoke_statement
     : REVOKE (
-        (revoke_system_privilege | revoke_object_privileges) container_clause?
+        (revoke_object_privileges | revoke_system_privilege) container_clause?
         | revoke_roles_from_programs
     )
     ;
@@ -3448,7 +3467,7 @@ create_materialized_view_log
         )? (
             ',' (OBJECT ID | PRIMARY KEY | ROWID | SEQUENCE)
         )* new_values_clause? mv_log_purge_clause?
-    )*
+    )* (FOR (FAST REFRESH | SYNCHRONOUS REFRESH USING tableview_name))?
     ;
 
 new_values_clause
@@ -4398,7 +4417,7 @@ range_partitions
     ;
 
 list_partitions
-    : PARTITION BY LIST '(' column_name ')' (
+    : PARTITION BY LIST '(' column_name (',' column_name)* ')' (
         AUTOMATIC (STORE IN '(' tablespace (',' tablespace)* ')')?
     )? (
         '(' PARTITION partition_name? list_values_clause table_partition_description (
@@ -4453,7 +4472,12 @@ composite_hash_partitions
         subpartition_by_range
         | subpartition_by_list
         | subpartition_by_hash
-    ) (individual_hash_partitions | hash_partitions_by_quantity)
+    ) (
+        range_partition_desc (',' range_partition_desc)*
+        | list_partition_desc (',' list_partition_desc)*
+        | individual_hash_partitions
+        | hash_partitions_by_quantity
+    )
     ;
 
 reference_partitioning
@@ -5936,7 +5960,7 @@ merge_table_partition
         | PARTITIONS merge_partition_selector (',' merge_partition_selector)*
         | SUBPARTITION partition_name AND partition_name
         | SUBPARTITIONS merge_partition_selector (',' merge_partition_selector)*
-    ) INTO (PARTITION | SUBPARTITION) partition_name (
+    ) dependent_tables_clause? INTO (PARTITION | SUBPARTITION) partition_name (
         update_index_clauses
         | allow_or_disallow CLUSTERING
         | ONLINE
@@ -5944,6 +5968,7 @@ merge_table_partition
         | dependent_tables_clause
         | INCLUDING ROWS where_clause
     )*
+    | MERGE SUBPARTITIONS merge_partition_selector (',' merge_partition_selector)* dependent_tables_clause?
     ;
 
 dependent_tables_clause
@@ -6118,7 +6143,7 @@ partition_extended_names
 
 subpartition_extended_names
     : (SUBPARTITION | SUBPARTITIONS) (
-        partition_name (UPDATE INDEXES)?
+        partition_name (',' partition_name)* (UPDATE INDEXES)?
         | '(' partition_name (',' partition_name)* ')'
         | FOR '('? subpartition_key_value (',' subpartition_key_value)* ')'?
     )
@@ -6197,7 +6222,7 @@ update_index_conversion
 
 update_all_indexes_index_clause
     : index_name '(' (update_index_partition | update_index_subpartition) ')' (
-        ',' update_all_indexes_clause
+        ',' index_name '(' (update_index_partition | update_index_subpartition) ')'
     )*
     ;
 
@@ -6317,7 +6342,7 @@ add_modify_drop_column_clauses
     ;
 
 drop_column_clause
-    : SET UNUSED (COLUMN column_name | ('(' column_name (',' column_name)* ')')) (
+    : SET UNUSED (COLUMN column_name | ('(' column_name (',' column_name)* ')')) (ONLINE)? (
         CASCADE CONSTRAINTS
         | INVALIDATE
     )*
@@ -6329,7 +6354,7 @@ drop_column_clause
         CASCADE CONSTRAINTS
         | INVALIDATE
     )* (CHECKPOINT UNSIGNED_INTEGER)?
-    | DROP (UNUSED COLUMNS | COLUMNS CONTINUE) (CHECKPOINT UNSIGNED_INTEGER)
+    | DROP (UNUSED COLUMNS | COLUMNS CONTINUE) (CHECKPOINT UNSIGNED_INTEGER)?
     ;
 
 modify_column_clauses
@@ -6374,7 +6399,11 @@ add_column_clause
             ',' (column_definition | virtual_column_definition | period_definition)
         )* ')'
         | ( column_definition | virtual_column_definition | period_definition)
-    ) column_properties?
+    ) column_properties? (
+        '(' (PARTITION | SUBPARTITION) partition_name (
+            ',' (PARTITION | SUBPARTITION) partition_name
+        )* ')'
+    )?
     ;
 
 varray_col_properties
@@ -6822,7 +6851,7 @@ type_declaration
     ;
 
 table_type_def
-    : TABLE OF type_spec (NOT NULL_)? table_indexed_by_part?
+    : TABLE OF ('('? type_spec ')'?)? (NOT NULL_)? (NOT? PERSISTABLE)? table_indexed_by_part?
     ;
 
 table_indexed_by_part
@@ -6831,7 +6860,7 @@ table_indexed_by_part
 
 //https://docs.oracle.com/en/database/oracle/oracle-database/21/lnpls/collection-variable.html#GUID-89A1863C-65A1-40CF-9392-86E9FDC21BE9
 varray_type_def
-    : (VARRAY | VARYING? ARRAY) '(' expression ')' OF type_spec (NOT NULL_)?
+    : (VARRAY | VARYING? ARRAY) '(' expression ')' OF ('('? type_spec ')'?) (NOT NULL_)? (NOT? PERSISTABLE)?
     ;
 
 // Statements
@@ -7005,7 +7034,7 @@ tps_block
     ;
 
 block
-    : (DECLARE declare_spec*)? body
+    : label_declaration* (DECLARE declare_spec*)? body
     ;
 
 // SQL Statements
@@ -7192,7 +7221,7 @@ with_factoring_clause
     ;
 
 subquery_factoring_clause
-    : query_name paren_column_list? AS '(' subquery_no_with order_by_clause? ')' search_clause? cycle_clause?
+    : query_name paren_column_list? AS '(' (subquery_no_with | values_clause) order_by_clause? ')' search_clause? cycle_clause?
     ;
 
 search_clause
@@ -7531,7 +7560,7 @@ tuple_update_value
     ;
 
 delete_statement
-    : DELETE FROM? general_table_ref (USING table_ref)? where_clause? static_returning_clause? error_logging_clause?
+    : DELETE FROM? general_table_ref (USING table_ref (',' table_ref)*)? where_clause? static_returning_clause? error_logging_clause?
     ;
 
 insert_statement
@@ -8218,9 +8247,9 @@ json_function
     )? ')'
     | JSON_QUERY '(' expression (FORMAT JSON)? ',' CHAR_STRING xml_passing_clause? json_query_returning_clause json_query_wrapper_clause? (
         ((KEEP | OMIT) QUOTES (ON SCALAR STRING)?)?
-    ) json_query_on_error_clause? json_query_on_empty_clause? json_query_on_mismatch_clause? ')'
+    ) json_query_on_error_clause? json_query_on_empty_clause? json_query_on_mismatch_clause? json_type_check_clause? ')'
     | JSON_SERIALIZE '(' expression json_return_clause? PRETTY? ASCII? ORDERED? TRUNCATE? json_on_error_clause? ')'
-    | JSON_TRANSFORM '(' expression ',' json_transform_op (',' json_transform_op)* json_transform_returning? ')'
+    | JSON_TRANSFORM '(' expression ',' json_transform_op (',' json_transform_op)* json_transform_returning? (PASSING json_passing_element (',' json_passing_element)*)? ')'
     | JSON_VALUE '(' expression (FORMAT JSON)? (
         ',' CHAR_STRING? json_value_return_clause? json_value_on_error_clause? json_value_on_empty_clause?
             json_value_on_mismatch_clause*
@@ -8372,6 +8401,10 @@ json_handler_if_absent
     : IGNORE IF ABSENT
     ;
 
+json_passing_element
+    : expression (AS id_expression)?
+    ;
+
 json_transform_returning
     : RETURNING (
         VARCHAR2 ('(' UNSIGNED_INTEGER ( BYTE | CHAR)? ')')?
@@ -8428,6 +8461,8 @@ json_column_clause
 
 json_column_definition
     : expression json_value_return_type? (EXISTS? PATH CHAR_STRING | TRUNCATE (PATH CHAR_STRING)?)? (
+        DEFAULT expression (ON EMPTY_)?
+    )? (
         TYPE '(' (STRICT | LAX) ')'
     )? (json_query_on_error_clause | json_query_on_empty_clause | json_value_on_mismatch_clause)*
     | expression json_query_return_type? TRUNCATE? FORMAT JSON ((ALLOW | DISALLOW) SCALARS)? json_query_wrapper_clause? PATH CHAR_STRING (
@@ -9215,7 +9250,7 @@ datatype
 // Oracle 21c+ native JSON type modifier.
 // https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/Data-Types.html
 json_type_modifier
-    : '(' OBJECT ',' LIMIT UNSIGNED_INTEGER ')'
+    : '(' OBJECT (','?) LIMIT UNSIGNED_INTEGER ')'
     | '(' json_type_modifier_element (',' json_type_modifier_element)* ')'
     ;
 
@@ -9356,6 +9391,7 @@ object_privilege
 //Ordered by type rather than alphabetically
 system_privilege
     : ALL PRIVILEGES
+    | CONNECT
     | ADVISOR
     | ADMINISTER ANY? SQL TUNING SET
     | (ALTER | CREATE | DROP) ANY SQL PROFILE
