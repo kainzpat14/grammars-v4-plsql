@@ -1060,7 +1060,7 @@ create_type
 
 // Type spec (SQL, no END) — semicolon optional, solidus valid as terminator
 create_type_spec
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TYPE (IF NOT EXISTS)? type_definition
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TYPE (IF NOT EXISTS)? type_definition create_type_body?
     ;
 
 // Type body (PL/SQL, has END) — requires semicolon, solidus optional after
@@ -3327,7 +3327,7 @@ modify_mv_column_clause
     ;
 
 alter_materialized_view_log
-    : ALTER MATERIALIZED VIEW LOG (IF EXISTS)? FORCE? ON tableview_name (
+    : ALTER (MATERIALIZED VIEW LOG | SNAPSHOT LOG) (IF EXISTS)? FORCE? ON tableview_name (
         alter_table_partitioning
         | physical_attributes_clause
         | add_mv_log_column_clause
@@ -3338,6 +3338,8 @@ alter_materialized_view_log
         | shrink_clause
         | move_mv_log_clause
         | cache_or_nocache
+        | new_values_clause
+        | FOR (FAST REFRESH | SYNCHRONOUS REFRESH USING tableview_name)
     )? mv_log_augmentation? mv_log_purge_clause?
     ;
 
@@ -3577,7 +3579,7 @@ unusable_editions_clause
     ;
 
 drop_materialized_view
-    : DROP MATERIALIZED VIEW (IF EXISTS)? tableview_name (PRESERVE TABLE)?
+    : DROP (MATERIALIZED VIEW | SNAPSHOT) (IF EXISTS)? tableview_name (PRESERVE TABLE)?
     ;
 
 drop_materialized_view_log
@@ -3724,8 +3726,12 @@ duality_view_field
 
 duality_view_value
     : duality_view_element
-    | '[' (duality_view_element (',' duality_view_element)*)? ']'
+    | '[' (duality_view_element | '{' '}' | duality_view_object) (',' (duality_view_element | duality_view_object))* ']'
     | expression
+    ;
+
+duality_view_object
+    : '{' duality_view_field* '}'
     ;
 
 duality_view_tags
@@ -3781,7 +3787,9 @@ indextype_storage_tables
 
 alter_indextype
     : ALTER INDEXTYPE (IF EXISTS)? (schema_name '.')? id_expression (
-        ADD indextype_operator (',' (ADD | DROP)? indextype_operator)*
+        ADD indextype_operator (',' (ADD | DROP)? indextype_operator)* (
+            USING type_name indextype_storage?
+        )?
         | DROP indextype_operator (',' (ADD | DROP)? indextype_operator)*
         | USING type_name indextype_storage?
         | COMPILE
@@ -4223,8 +4231,7 @@ zonemap_clause
 logical_replication_clause
     : DISABLE LOGICAL REPLICATION
     | ENABLE LOGICAL REPLICATION (
-        (ALL | ALLOW NOVALIDATE) KEYS
-        | NO? PARTIAL JSON
+        ((ALL | ALLOW NOVALIDATE) KEYS)? (NO? PARTIAL JSON)?
     )?
     ;
 
@@ -4921,7 +4928,7 @@ records_per_block_clause
     ;
 
 upgrade_table_clause
-    : UPGRADE (NOT? INCLUDING DATA) column_properties
+    : UPGRADE (NOT? INCLUDING DATA)? column_properties?
     ;
 
 truncate_table
@@ -5668,8 +5675,17 @@ external_location_spec
     : (identifier ':')? CHAR_STRING
     ;
 
+alter_mapping_table_op
+    : allocate_extent_clause
+    | deallocate_unused_clause
+    | shrink_clause
+    ;
+
 alter_table_action
     : alter_table_properties
+    | PCTTHRESHOLD UNSIGNED_INTEGER
+    | MAPPING TABLE alter_mapping_table_op
+    | MODIFY XMLTYPE (ALLOW | DISALLOW) (ANYSCHEMA | NONSCHEMA)
     | alter_external_table_op
     | ADD attribute_clustering_clause
     | overflow_alter_clause
@@ -5731,7 +5747,7 @@ add_table_partition
             | '(' partitioning_storage_clause (',' partitioning_storage_clause)* ')'
             | segment_attributes_clause
         )+
-    )
+    ) dependent_tables_clause? (update_index_clauses parallel_clause?)?
     ;
 
 drop_table_partition
@@ -5998,6 +6014,7 @@ index_attributes
         | sort_or_nosort
         | REVERSE
         | visible_or_invisible
+        | INDEXING (FULL | PARTIAL)
         | parallel_clause
     )+
     ;
@@ -6071,7 +6088,13 @@ new_column_name
     ;
 
 add_modify_drop_column_clauses
-    : (constraint_clauses | add_column_clause | modify_column_clauses | drop_column_clause)+
+    : (
+        constraint_clauses
+        | add_column_clause
+        | modify_column_clauses
+        | drop_column_clause
+        | MODIFY '(' supplemental_logging_props ')'
+    )+
     ;
 
 drop_column_clause
@@ -6105,7 +6128,7 @@ modify_col_properties
         EVALUATE USING CURRENT EDITION
         | UNUSABLE BEFORE (CURRENT EDITION | EDITION edition_name)
     )?
-    | column_name datatype? (
+    | column_name datatype? (DOMAIN domain_name)? (
         DEFAULT (ON NULL_)? expression
         | identity_clause
         | DROP IDENTITY
@@ -6299,7 +6322,7 @@ column_collation_name
     ;
 
 identity_clause
-    : GENERATED (ALWAYS | BY DEFAULT (ON NULL_)?)? AS IDENTITY identity_options_parentheses?
+    : GENERATED (ALWAYS | BY DEFAULT (ON NULL_)?)? (FOR (INSERT ONLY | INSERT AND UPDATE | UPDATE))? AS IDENTITY identity_options_parentheses?
     ;
 
 //https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-TABLE.html#GUID-F9CE0CC3-13AE-4744-A43C-EAC7A71AAAB6
@@ -6446,6 +6469,7 @@ invoker_rights_clause
 call_spec
     : java_spec
     | c_spec
+    | MLE MODULE (schema_name '.')? id_expression SIGNATURE CHAR_STRING
     ;
 
 // Call Spec Specific Clauses
@@ -6649,7 +6673,7 @@ loop_statement
 
 cursor_loop_param
     : index_name IN REVERSE? lower_bound range_separator = '..' upper_bound (BY expression)?
-    | index_name IN (INDICES OF general_element | VALUES OF general_element)
+    | index_name IN (INDICES OF (general_element | '(' subquery ')') | VALUES OF general_element)
     | record_name type_spec IN (cursor_name ('(' expressions_? ')')? | '(' select_statement ')')
     | record_name IN (cursor_name ('(' expressions_? ')')? | '(' select_statement ')')
     | record_name IN PAIRS OF '(' (cursor_name | EXECUTE IMMEDIATE expression) ')'
@@ -6666,7 +6690,7 @@ forall_statement
 
 bounds_clause
     : lower_bound '..' upper_bound
-    | INDICES OF general_element between_bound?
+    | INDICES OF (general_element | '(' subquery ')') between_bound?
     | VALUES OF index_name
     ;
 
@@ -7559,6 +7583,7 @@ edge_pattern
     : MINUS_SIGN GREATER_THAN_OP
     | MINUS_SIGN edge_pattern_bracket? (MINUS_SIGN GREATER_THAN_OP)?
     | LESS_THAN_OP MINUS_SIGN edge_pattern_bracket? (MINUS_SIGN GREATER_THAN_OP)?
+    | LESS_THAN_OP MINUS_SIGN GREATER_THAN_OP
     | LESS_THAN_OP GREATER_THAN_OP
     ;
 
@@ -7578,7 +7603,7 @@ graph_label_expression
     ;
 
 graph_pattern_quantifier
-    : '{' (UNSIGNED_INTEGER (',' UNSIGNED_INTEGER?)?)? '}'
+    : '{' (UNSIGNED_INTEGER (',' UNSIGNED_INTEGER?)? | ',' UNSIGNED_INTEGER) '}'
     ;
 
 graph_table_shape
@@ -7604,7 +7629,7 @@ graph_table_column
 
 
 table_collection_expression
-    : (TABLE | THE) ('(' subquery ')' | '(' expression ')' outer_join_sign?)
+    : (TABLE | THE) ('(' subquery ')' outer_join_sign? | '(' expression ')' outer_join_sign?)
     ;
 
 subquery_restriction_clause
@@ -7867,7 +7892,7 @@ atom
     : bind_variable
     | constant
     | inquiry_directive
-    | general_element json_accessor* outer_join_sign?
+    | general_element (json_accessor | '.' general_element_part)* outer_join_sign?
     | '(' subquery ')'
     | '(' expression ')' ('.' general_element_part)*
     | '(' expressions_ ')'
@@ -8286,7 +8311,17 @@ time_bucket_start_clause
     ;
 
 mining_function
-    : (CLUSTER_DETAILS | FEATURE_DETAILS | FEATURE_VALUE | CLUSTER_ID | FEATURE_SET)
+    : (
+        CLUSTER_DETAILS
+        | FEATURE_DETAILS
+        | FEATURE_VALUE
+        | CLUSTER_ID
+        | FEATURE_SET
+        | CLUSTER_DISTANCE
+        | CLUSTER_PROBABILITY
+        | CLUSTER_SET
+        | FEATURE_COMPARE
+    )
     ;
 
 mining_arguments
@@ -8831,6 +8866,10 @@ respect_or_ignore_nulls
 argument
     : (identifier '=' '>')? (FINAL | RUNNING)? expression
     | (DISTINCT | ALL) (FINAL | RUNNING)? expression
+    | (
+        FOR index_name IN lower_bound range_separator = '..' upper_bound (INDEX expression)?
+        | expression
+    ) '=' '>' expression
     | ASTERISK
     ;
 

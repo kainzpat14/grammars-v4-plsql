@@ -641,6 +641,7 @@ FAST                           : 'FAST';
 FASTSTART                      : 'FASTSTART';
 FBTSCAN                        : 'FBTSCAN';
 FEATURE                        : 'FEATURE';
+FEATURE_COMPARE                : 'FEATURE_COMPARE';
 FEATURE_DETAILS                : 'FEATURE_DETAILS';
 FEATURE_ID                     : 'FEATURE_ID';
 FEATURE_SET                    : 'FEATURE_SET';
