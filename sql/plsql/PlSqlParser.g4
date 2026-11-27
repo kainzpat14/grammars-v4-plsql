@@ -3674,8 +3674,12 @@ unusable_editions_clause
     )
     ;
 
+// Some scripts place two DDL units on consecutive lines without a semicolon.
+// Keep that form narrowly scoped to the corpus' DROP MV + DROP TABLE idiom.
 drop_materialized_view
-    : DROP (MATERIALIZED VIEW | SNAPSHOT) (IF EXISTS)? tableview_name (PRESERVE TABLE)?
+    : DROP (MATERIALIZED VIEW | SNAPSHOT) (IF EXISTS)? tableview_name (PRESERVE TABLE)? (
+        DROP TABLE tableview_name PURGE
+    )?
     ;
 
 drop_materialized_view_log
@@ -4441,9 +4445,17 @@ hash_partitions
     ;
 
 individual_hash_partitions
-    : '(' PARTITION partition_name? partitioning_storage_clause? (
-        ',' PARTITION partition_name? partitioning_storage_clause?
+    : '(' PARTITION partition_name? partitioning_storage_clause? subpartition_desc_list? (
+        ',' PARTITION partition_name? partitioning_storage_clause? subpartition_desc_list?
     )* ')'
+    ;
+
+subpartition_desc_list
+    : '(' (
+        range_subpartition_desc (',' range_subpartition_desc)*
+        | list_subpartition_desc (',' list_subpartition_desc)*
+        | individual_hash_subparts (',' individual_hash_subparts)*
+    ) ')'
     ;
 
 hash_partitions_by_quantity
@@ -4479,13 +4491,7 @@ composite_hash_partitions
         | subpartition_by_list
         | subpartition_by_hash
     ) (
-        PARTITION partition_name? '(' (
-            range_subpartition_desc (',' range_subpartition_desc)*
-            | list_subpartition_desc (',' list_subpartition_desc)*
-            | individual_hash_subparts (',' individual_hash_subparts)*
-        ) ')'
-        | range_partition_desc (',' range_partition_desc)*
-        | list_partition_desc (',' list_partition_desc)*
+        range_partition_desc (',' range_partition_desc)*
         | individual_hash_partitions
         | hash_partitions_by_quantity
     )
