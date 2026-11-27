@@ -62,6 +62,14 @@ class PlSqlParserBase(Parser):
     def isVersion11(self):
         return self._isVersion11
 
+    def isMleStatementStart(self):
+        token = self._input.LT(1)
+        if token is None or token.type == Token.EOF:
+            return True
+        if token.column != 0:
+            return False
+        return (token.text or "").upper() in {"CREATE", "ALTER", "DROP", "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "WITH", "BEGIN", "DECLARE", "CALL", "COMMENT", "GRANT", "REVOKE", "TRUNCATE", "EXPLAIN", "LOCK"}
+
     def isVersion12(self):
         return self._isVersion12
 

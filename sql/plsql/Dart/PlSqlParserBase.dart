@@ -58,6 +58,13 @@ abstract class PlSqlParserBase extends Parser
         return prev!.line! < token!.line!;
     }
 
+    bool isMleStatementStart() {
+        final token = _input.LT(1);
+        if (token == null || token.type == Token.EOF) return true;
+        if (token.column != 0) return false;
+        return ["CREATE", "ALTER", "DROP", "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "WITH", "BEGIN", "DECLARE", "CALL", "COMMENT", "GRANT", "REVOKE", "TRUNCATE", "EXPLAIN", "LOCK"].contains((token.text ?? "").toUpperCase());
+    }
+
     bool isVersion12() {
         return _isVersion12;
     }

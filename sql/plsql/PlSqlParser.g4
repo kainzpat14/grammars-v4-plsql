@@ -1886,7 +1886,7 @@ on_list_partitioned_table
     ;
 
 partitioned_table
-    : PARTITION partition_name? (segment_attributes_clause | key_compression)* UNUSABLE?
+    : PARTITION partition_name? (segment_attributes_clause | key_compression)* (USABLE | UNUSABLE)?
     ;
 
 on_hash_partitioned_table
@@ -1895,7 +1895,7 @@ on_hash_partitioned_table
     ;
 
 on_hash_partitioned_clause
-    : PARTITION partition_name? (TABLESPACE tablespace)? key_compression? UNUSABLE?
+    : PARTITION partition_name? (TABLESPACE tablespace)? key_compression? (USABLE | UNUSABLE)?
     ;
 
 on_comp_partitioned_table
@@ -3605,7 +3605,6 @@ create_mle_env
     : CREATE (OR REPLACE)? MLE ENV (IF NOT EXISTS)? (schema_name '.')? id_expression (
         CLONE (schema_name '.')? id_expression
         | PURE
-    | QUALIFY
         | (IMPORTS '(' mle_import (',' mle_import)* ')')? (LANGUAGE OPTIONS CHAR_STRING)? PURE?
     )
     ;
@@ -3643,7 +3642,7 @@ create_mle_module
 // JavaScript source is an embedded language; consume its raw tokens to the end
 // of the script unit (the driver requires the enclosing statement to reach EOF).
 mle_module_source
-    : (~EOF)+
+    : ({!this.isMleStatementStart()}? ~EOF)*
     ;
 
 alter_mle_module
@@ -3707,9 +3706,14 @@ duality_view_annotation_arg
     ;
 
 duality_view_annotation_value
-    : '[' (CHAR_STRING (',' CHAR_STRING)*)? ']'
-    | CHAR_STRING
+    : '[' (duality_annotation_scalar (',' duality_annotation_scalar)*)? ']'
+    | duality_annotation_scalar
     | identifier
+    ;
+
+duality_annotation_scalar
+    : CHAR_STRING
+    | DELIMITED_ID
     ;
 
 duality_view_field
@@ -7764,8 +7768,7 @@ unary_expression
     ;
 
 unary_expression_core
-    : (FINAL | RUNNING) unary_expression_core
-    | case_expression
+    : case_expression
     | quantified_expression
     | json_constructor
     | standard_function
@@ -8166,6 +8169,7 @@ json_value_return_type
     | DATE
     | NUMBER ('(' INTEGER (',' INTEGER)? ')')?
     | TIMESTAMP (WITH TIME ZONE)?
+    | DATE (PRESERVE TIME)?
     | SDO_GEOMETRY
     | expression (USING CASESENSITIVE MAPPING)?
     ;
@@ -8212,6 +8216,7 @@ listagg_overflow_clause
 other_function
     : over_clause_keyword function_argument_analytic over_clause?
     | /*TODO stantard_function_enabling_using*/ regular_id function_argument_modeling using_clause? over_clause?
+    | regular_id function_argument over_clause?
     | COUNT '(' (ASTERISK | (DISTINCT | UNIQUE | ALL)? concatenation) ')' over_clause?
     | (CAST | XMLCAST) '(' (MULTISET '(' subquery ')' | concatenation) AS type_spec (REFERENCE | VALUE)? (
         DEFAULT concatenation ON CONVERSION ERROR
@@ -8232,6 +8237,11 @@ other_function
         '.' general_element_part
     )*
     | mining_function '(' mining_arguments ')' over_clause? ('.' general_element_part)*
+    | (ANY_VALUE | BOOLEAN_AND_AGG | BOOLEAN_OR_AGG | BIT_AND_AGG | BIT_OR_AGG | BIT_XOR_AGG) '(' (
+        DISTINCT
+        | ALL
+        | UNIQUE
+    )? expression ')'
     | (TO_BINARY_DOUBLE | TO_BINARY_FLOAT | TO_NUMBER | TO_TIMESTAMP | TO_TIMESTAMP_TZ) '(' concatenation (
         DEFAULT concatenation ON CONVERSION ERROR
     )? (',' quoted_string (',' quoted_string)?)? ')'
@@ -8819,8 +8829,8 @@ respect_or_ignore_nulls
     ;
 
 argument
-    : (identifier '=' '>')? expression
-    | (DISTINCT | ALL) expression
+    : (identifier '=' '>')? (FINAL | RUNNING)? expression
+    | (DISTINCT | ALL) (FINAL | RUNNING)? expression
     | ASTERISK
     ;
 
@@ -9327,6 +9337,11 @@ non_reserved_keywords_in_23ai
     | NODELETE
     | NOINSERT
     | NOUPDATE
+    | QUALIFY
+    | BOOLEAN_OR_AGG
+    | BIT_AND_AGG
+    | BIT_OR_AGG
+    | BIT_XOR_AGG
     | PREPEND
     | PRECHECK
     | NOPRECHECK

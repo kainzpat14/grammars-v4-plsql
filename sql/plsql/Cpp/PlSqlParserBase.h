@@ -2,6 +2,8 @@
 #define PLSQLPARSERBASE_H
 
 #include "antlr4-runtime.h"
+#include <cctype>
+#include <string>
 
 class PlSqlParserBase : public antlr4::Parser
 {
@@ -28,6 +30,20 @@ class PlSqlParserBase : public antlr4::Parser
 
     // True when the current token is the first significant token on its line.
     bool isLineStart();
+
+    bool isMleStatementStart()
+    {
+        auto *token = _input->LT(1);
+        if (token == nullptr || token->getType() == antlr4::Token::EOF) return true;
+        if (token->getCharPositionInLine() != 0) return false;
+        std::string text = token->getText();
+        for (auto &c : text) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        return text == "CREATE" || text == "ALTER" || text == "DROP" || text == "SELECT"
+            || text == "INSERT" || text == "UPDATE" || text == "DELETE" || text == "MERGE"
+            || text == "WITH" || text == "BEGIN" || text == "DECLARE" || text == "CALL"
+            || text == "COMMENT" || text == "GRANT" || text == "REVOKE" || text == "TRUNCATE"
+            || text == "EXPLAIN" || text == "LOCK";
+    }
 
     bool isVersion12()
     {

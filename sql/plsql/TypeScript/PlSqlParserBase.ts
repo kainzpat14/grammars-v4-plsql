@@ -71,6 +71,13 @@ export default abstract class PlSqlParserBase extends Parser {
     return this._isVersion11;
   }
 
+  isMleStatementStart(): boolean {
+    const token = this.getTokenStream().LT(1);
+    if (token == null || token.type === Token.EOF) return true;
+    if (token.column !== 0) return false;
+    return ["CREATE", "ALTER", "DROP", "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "WITH", "BEGIN", "DECLARE", "CALL", "COMMENT", "GRANT", "REVOKE", "TRUNCATE", "EXPLAIN", "LOCK"].includes((token.text ?? "").toUpperCase());
+  }
+
   isVersion12(): boolean {
     return this._isVersion12;
   }

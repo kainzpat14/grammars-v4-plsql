@@ -71,6 +71,23 @@ public abstract class PlSqlParserBase : Parser
 
     public bool isVersion11() => _isVersion11;
 
+    public bool isMleStatementStart()
+    {
+        var token = _input.LT(1);
+        if (token == null || token.Type == TokenConstants.EOF) return true;
+        if (token.Column != 0) return false;
+        switch ((token.Text ?? "").ToUpperInvariant())
+        {
+            case "CREATE": case "ALTER": case "DROP": case "SELECT": case "INSERT":
+            case "UPDATE": case "DELETE": case "MERGE": case "WITH": case "BEGIN":
+            case "DECLARE": case "CALL": case "COMMENT": case "GRANT": case "REVOKE":
+            case "TRUNCATE": case "EXPLAIN": case "LOCK":
+                return true;
+            default:
+                return false;
+        }
+    }
+
     public bool isVersion12() => _isVersion12;
 
     public bool setVersion10(bool value) => _isVersion10 = value;

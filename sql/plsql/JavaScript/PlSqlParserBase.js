@@ -67,6 +67,13 @@ export default class PlSqlParserBase extends antlr4.Parser {
     return this._isVersion11;
   }
 
+  isMleStatementStart() {
+    const token = this._input.LT(1);
+    if (token == null || token.type === -1) return true;
+    if (token.column !== 0) return false;
+    return ["CREATE", "ALTER", "DROP", "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "WITH", "BEGIN", "DECLARE", "CALL", "COMMENT", "GRANT", "REVOKE", "TRUNCATE", "EXPLAIN", "LOCK"].includes((token.text || "").toUpperCase());
+  }
+
   isVersion12() {
     return this._isVersion12;
   }

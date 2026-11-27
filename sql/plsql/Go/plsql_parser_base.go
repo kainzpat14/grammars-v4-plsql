@@ -1,6 +1,8 @@
 package parser
 
 import (
+    "strings"
+
     "github.com/antlr4-go/antlr/v4"
 )
 
@@ -69,6 +71,23 @@ func (p *PlSqlParserBase) isLineStart() bool {
     }
 
     return prev.GetLine() < token.GetLine()
+}
+
+func (p *PlSqlParserBase) isMleStatementStart() bool {
+    tok := p.GetTokenStream().LT(1)
+    if tok == nil || tok.GetTokenType() == antlr.TokenEOF {
+        return true
+    }
+    if tok.GetColumn() != 0 {
+        return false
+    }
+    switch strings.ToUpper(tok.GetText()) {
+    case "CREATE", "ALTER", "DROP", "SELECT", "INSERT", "UPDATE", "DELETE",
+        "MERGE", "WITH", "BEGIN", "DECLARE", "CALL", "COMMENT", "GRANT",
+        "REVOKE", "TRUNCATE", "EXPLAIN", "LOCK":
+        return true
+    }
+    return false
 }
 
 func (p *PlSqlParserBase) isVersion12() bool {

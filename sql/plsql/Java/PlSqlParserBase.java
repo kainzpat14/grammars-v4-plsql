@@ -65,6 +65,30 @@ public abstract class PlSqlParserBase extends Parser
         return prev.getLine() < token.getLine();
     }
 
+
+    /** True when the next token begins a new statement at column 0. Used to stop
+     *  the embedded JavaScript body of an MLE module without a raw EOF sink. */
+    public boolean isMleStatementStart()
+    {
+        Token token = _input.LT(1);
+        if (token == null || token.getType() == Token.EOF)
+            return true;
+        if (token.getCharPositionInLine() != 0)
+            return false;
+        String text = token.getText();
+        if (text == null)
+            return false;
+        switch (text.toUpperCase(java.util.Locale.ROOT)) {
+            case "CREATE": case "ALTER": case "DROP": case "SELECT": case "INSERT":
+            case "UPDATE": case "DELETE": case "MERGE": case "WITH": case "BEGIN":
+            case "DECLARE": case "CALL": case "COMMENT": case "GRANT": case "REVOKE":
+            case "TRUNCATE": case "EXPLAIN": case "LOCK":
+                return true;
+            default:
+                return false;
+        }
+    }
+
     public boolean isVersion12() {
         return _isVersion12;
     }
