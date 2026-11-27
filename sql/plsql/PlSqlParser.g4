@@ -218,6 +218,7 @@ sql_unit
     | comment_on_materialized
     | comment_on_table
     | data_manipulation_language_statements
+    | end_exec_statement
     | disassociate_statistics
     | flashback_table
     | grant_statement
@@ -1765,7 +1766,7 @@ flashback_archive_retention
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-HIERARCHY.html
 create_hierarchy
-    : CREATE (OR REPLACE)? (NO? FORCE)? HIERARCHY (IF NOT EXISTS)? (schema_name '.')? h = id_expression (
+    : CREATE (OR REPLACE)? (NO? FORCE | NOFORCE)? HIERARCHY (IF NOT EXISTS)? (schema_name '.')? h = id_expression (
         SHARING '=' (METADATA | NONE)
     )? classification_clause* hier_using_clause level_hier_clause hier_attrs_clause?
     ;
@@ -1800,7 +1801,7 @@ hier_attr_name
     ;
 
 create_index
-    : CREATE (UNIQUE | BITMAP)? INDEX index_name (IF NOT EXISTS)? ON (
+    : CREATE (UNIQUE | BITMAP)? INDEX (IF NOT EXISTS)? index_name (IF NOT EXISTS)? ON (
         cluster_index_clause
         | table_index_clause
         | bitmap_join_index_clause
@@ -1919,7 +1920,7 @@ on_comp_partitioned_table
     ;
 
 on_comp_partitioned_clause
-    : PARTITION partition_name? (segment_attributes_clause | key_compression)* UNUSABLE? index_subpartition_clause?
+    : PARTITION partition_name? (segment_attributes_clause | key_compression)* (USABLE | UNUSABLE)? index_subpartition_clause?
     ;
 
 index_subpartition_clause
@@ -2033,6 +2034,7 @@ modify_table_default_attr
 lob_default_attr
     : LOB '(' lob_item ')' '(' lob_storage_parameters+ ')'
     | LOB '(' lob_item ')' '(' allocate_extent_clause ')'
+    | LOB '(' lob_item ')' '(' deallocate_unused_clause ')'
     ;
 
 modify_index_default_attrs
@@ -2978,7 +2980,7 @@ alter_view_editionable
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-VIEW.html
 create_view
-    : CREATE (OR REPLACE)? (FORCE | NOFORCE)? editioning_clause? VIEW (IF NOT EXISTS)? (schema_name '.')? v = id_expression (
+    : CREATE (OR REPLACE)? (NO? FORCE | NOFORCE)? editioning_clause? VIEW (IF NOT EXISTS)? (schema_name '.')? v = id_expression (
         IF NOT EXISTS
     )? (SHARING '=' (METADATA | EXTENDED? DATA | NONE))? view_options? (
         DEFAULT COLLATION cn = id_expression
@@ -3815,7 +3817,9 @@ alter_indextype
         ADD indextype_operator (',' (ADD | DROP)? indextype_operator)* (
             USING type_name indextype_storage?
         )?
-        | DROP indextype_operator (',' (ADD | DROP)? indextype_operator)*
+        | DROP indextype_operator (',' (ADD | DROP)? indextype_operator)* (
+            USING type_name indextype_storage?
+        )?
         | USING type_name indextype_storage?
         | COMPILE
     )
@@ -3918,6 +3922,10 @@ set_role_statement
 
 comment_on_schema_object
     : COMMENT ON (MINING MODEL | OPERATOR | INDEXTYPE) (schema_name '.')? id_expression IS quoted_string
+    ;
+
+end_exec_statement
+    : END MINUS_SIGN EXEC
     ;
 
 // --- Oracle 23ai domain objects -------------------------------------------------
@@ -4552,6 +4560,7 @@ inmemory_table_clause
     : inmemory_column_clause+
     | (INMEMORY inmemory_attributes? | NO INMEMORY) ('(' ALL ')')? inmemory_column_clause*
     | INMEMORY SPATIAL '(' column_name (',' column_name)* ')'
+    | INMEMORY TEXT '(' column_name (',' column_name)* ')'
     ;
 
 inmemory_attributes
@@ -5728,7 +5737,7 @@ alter_external_table_op
     | LOCATION '(' external_location_spec (',' external_location_spec)* ')'
     | PROJECT COLUMN (ALL | REFERENCED)
     | REJECT LIMIT (UNSIGNED_INTEGER | UNLIMITED)
-    | ACCESS PARAMETERS (USING CLOB select_only_statement | '(' CHAR_STRING ')')
+    | ACCESS PARAMETERS (USING CLOB select_only_statement | '(' CHAR_STRING ')' | '(' FIELDS external_table_data_format (',' FIELDS external_table_data_format)* ')')
     ;
 
 external_location_spec
@@ -6120,7 +6129,7 @@ modify_to_partitioned
     ;
 
 index_org_table_clause
-    : (mapping_table_clause | PCTTHRESHOLD UNSIGNED_INTEGER | key_compression)+ index_org_overflow_clause?
+    : (mapping_table_clause | PCTTHRESHOLD UNSIGNED_INTEGER | key_compression)+ index_org_overflow_clause*
     | index_org_overflow_clause // rule move_table_clause contains an optional block with at least one alternative that can match an empty string
     ;
 
@@ -6206,7 +6215,7 @@ modify_column_clauses
     ;
 
 modify_col_properties
-    : column_name (GENERATED ALWAYS)? AS '(' expression ')' (VIRTUAL | MATERIALIZED)? (
+    : column_name (COLLATE column_collation_name)? (GENERATED ALWAYS)? AS '(' expression ')' (VIRTUAL | MATERIALIZED)? (
         EVALUATE USING CURRENT EDITION
         | UNUSABLE BEFORE (CURRENT EDITION | EDITION edition_name)
     )?
@@ -8255,7 +8264,7 @@ json_column_clause
 json_column_definition
     : expression json_value_return_type? (EXISTS? PATH CHAR_STRING | TRUNCATE (PATH CHAR_STRING)?)? (
         TYPE '(' (STRICT | LAX) ')'
-    )? json_query_on_error_clause? json_query_on_empty_clause?
+    )? (json_query_on_error_clause | json_query_on_empty_clause)*
     | expression json_query_return_type? TRUNCATE? FORMAT JSON json_query_wrapper_clause? PATH CHAR_STRING
     | NESTED PATH? expression ('[' ASTERISK ']')? json_column_clause
     | expression FOR ORDINALITY
