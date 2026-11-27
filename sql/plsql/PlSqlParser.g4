@@ -78,6 +78,8 @@ sql_unit
     | alter_dimension
     | alter_diskgroup
     | alter_duality_view
+    | alter_mle_env
+    | alter_mle_module
     | alter_domain
     | alter_flashback_archive
     | alter_function
@@ -134,6 +136,8 @@ create_cluster
     | create_inmemory_join_group
     | create_java
     | create_json_collection_table
+    | create_mle_env
+    | create_mle_module
     | create_json_collection_view
     | create_library
     | create_lockdown_profile
@@ -169,6 +173,8 @@ create_cluster
     | drop_directory
     | drop_diskgroup
     | drop_duality_view
+    | drop_mle_env
+    | drop_mle_module
     | drop_domain
     | drop_edition
     | drop_flashback_archive
@@ -3438,6 +3444,59 @@ oracle_namespace
     ;
 
 //https://docs.oracle.com/cd/E11882_01/server.112/e41084/statements_5001.htm#SQLRF01201
+// --- Oracle 23ai Multilingual Engine (MLE) objects ----------------------------
+create_mle_env
+    : CREATE (OR REPLACE)? MLE ENV (IF NOT EXISTS)? (schema_name '.')? id_expression (
+        CLONE (schema_name '.')? id_expression
+        | PURE
+        | (IMPORTS '(' mle_import (',' mle_import)* ')')? (LANGUAGE OPTIONS CHAR_STRING)? PURE?
+    )
+    ;
+
+mle_import
+    : CHAR_STRING MODULE (schema_name '.')? id_expression
+    ;
+
+alter_mle_env
+    : ALTER MLE ENV (IF EXISTS)? (schema_name '.')? id_expression (
+        (ADD | ALTER) IMPORTS '(' mle_import (',' mle_import)* ')'
+        | DROP IMPORTS '(' CHAR_STRING (',' CHAR_STRING)* ')'
+        | SET LANGUAGE OPTIONS CHAR_STRING
+        | PURE
+        | COMPILE
+    )
+    ;
+
+drop_mle_env
+    : DROP MLE ENV (IF EXISTS)? (schema_name '.')? id_expression
+    ;
+
+create_mle_module
+    : CREATE (OR REPLACE)? MLE MODULE (IF NOT EXISTS)? (schema_name '.')? id_expression LANGUAGE (
+        schema_name '.'
+    )? id_expression (VERSION CHAR_STRING)? (
+        AS mle_module_source
+        | USING (
+            (BLOB | CLOB) '(' subquery ')'
+            | BFILE ( '(' CHAR_STRING ',' CHAR_STRING ')' | select_only_statement)
+        )
+    )
+    ;
+
+// JavaScript source is an embedded language; consume its raw tokens to the end
+// of the script unit (the driver requires the enclosing statement to reach EOF).
+mle_module_source
+    : (~EOF)+
+    ;
+
+alter_mle_module
+    : ALTER MLE MODULE (IF EXISTS)? (schema_name '.')? id_expression (SET METADATA USING (BLOB | CLOB) '(' subquery ')' | COMPILE)
+    ;
+
+drop_mle_module
+    : DROP MLE MODULE (IF EXISTS)? (schema_name '.')? id_expression
+    ;
+
 // --- Oracle 23ai JSON collection and relational duality views ----------------
 create_json_collection_table
     : CREATE (OR REPLACE)? JSON COLLECTION TABLE (IF NOT EXISTS)? tableview_name relational_table (
@@ -8956,6 +9015,7 @@ non_reserved_keywords_in_23ai
     | GRAPH
     | HAMMING
     | HNSW
+    | IMPORTS
     | IVF
     | L2_SQUARED
     | MANHATTAN
@@ -8963,8 +9023,10 @@ non_reserved_keywords_in_23ai
     | NEIGHBOR
     | OPTIONS
     | PROPERTIES
+    | PURE
     | TARGET
     | EDGE
+    | ENV
     | DESTINATION
     | ENUM
     | NORMALIZE
@@ -8984,6 +9046,7 @@ non_reserved_keywords_in_23ai
     | FLEXIBLE
     | GRAPH_TABLE
     | JSON_MERGEPATCH
+    | JAVASCRIPT
     | JSON_SCALAR
     | LABELED
     | MLE
@@ -8997,6 +9060,7 @@ non_reserved_keywords_in_23ai
     | SCALAR
     | SCALARS
     | SHA2_512
+    | SIGNATURE
     | TIME_BUCKET
     | TYPENAME
     | USECASE
