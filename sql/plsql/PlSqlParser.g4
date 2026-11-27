@@ -1224,7 +1224,7 @@ overriding_procedure_spec
 type_procedure_spec
     : PROCEDURE procedure_name ('(' type_elements_parameter (',' type_elements_parameter)* ')')? (
         (IS | AS) call_spec
-    )?
+    )? ';'?
     ;
 
 type_function_spec
@@ -2128,6 +2128,7 @@ index_partition_description
             (segment_attributes_clause | key_compression)+ (USABLE | UNUSABLE)?
             | USABLE
             | UNUSABLE
+            | ilm_clause
             | PARAMETERS '(' odci_parameters ')'
         )?
         | USABLE
@@ -2909,7 +2910,7 @@ create_java
     )? (
         USING (
             BFILE '(' d = id_expression ',' filename ')'
-            | (CLOB | BLOB | BFILE) subquery
+            | (CLOB | BLOB | BFILE) (subquery | column_name FROM tableview_name)
             | CHAR_STRING
         )
         | AS (CHAR_STRING | java_source_body)
@@ -5837,6 +5838,7 @@ alter_mapping_table_op
 
 alter_table_action
     : alter_table_properties
+    | BLOCKCHAIN FLASHBACK ARCHIVE id_expression
     | immutable_table_clauses
     | MODIFY table_partitioning_clauses (
         update_index_clauses | parallel_clause | ONLINE
@@ -8793,7 +8795,10 @@ xml_namespaces_clause
     ;
 
 xml_table_column
-    : xml_column_name (FOR ORDINALITY | type_spec (REFERENCE | VALUE)? (PATH concatenation)? xml_general_default_part?)
+    : xml_column_name (
+        FOR ORDINALITY
+        | type_spec (SEQUENCE)? (BY REF)? (REFERENCE | VALUE)? (PATH concatenation)? xml_general_default_part?
+    )
     ;
 
 xml_general_default_part
@@ -9116,7 +9121,7 @@ grant_object_name
     | EDITION schema_object_name
     | MINING MODEL (schema_object_name '.')? schema_object_name
     | SCHEMA schema_name
-    | JAVA (SOURCE | RESOURCE) schema_object_name
+    | JAVA (SOURCE | RESOURCE) (schema_object_name '.')? schema_object_name
     | SQL TRANSLATION PROFILE schema_object_name
     ;
 
