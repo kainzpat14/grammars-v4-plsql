@@ -7445,10 +7445,10 @@ row_pattern_primary
     ;
 
 row_pattern_quantifier
-    : ASTERISK QUESTION_OP?
-    | PLUS_SIGN QUESTION_OP?
-    | QUESTION_OP QUESTION_OP?
-    | '{' UNSIGNED_INTEGER (',' UNSIGNED_INTEGER?)? '}' QUESTION_OP?
+    : ASTERISK BINDVAR?
+    | PLUS_SIGN BINDVAR?
+    | BINDVAR BINDVAR?
+    | '{' UNSIGNED_INTEGER (',' UNSIGNED_INTEGER?)? '}' BINDVAR?
     ;
 
 row_pattern_subset_clause

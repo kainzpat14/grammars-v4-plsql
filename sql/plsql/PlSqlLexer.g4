@@ -1572,7 +1572,6 @@ QB_NAME                        : 'QB_NAME';
 QUALIFY                        : 'QUALIFY';
 QUARTERS                       : 'QUARTERS';
 QUERY_BLOCK                    : 'QUERY_BLOCK';
-QUESTION_OP                    : '?';
 QUERY                          : 'QUERY';
 QUEUE_CURR                     : 'QUEUE_CURR';
 QUEUE                          : 'QUEUE';
