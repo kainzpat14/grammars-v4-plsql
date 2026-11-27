@@ -2030,7 +2030,7 @@ add_hash_index_partition
     ;
 
 coalesce_index_partition
-    : COALESCE (PARTITION parallel_clause? | CLEANUP)?
+    : COALESCE (PARTITION parallel_clause? | CLEANUP | parallel_clause)?
     ;
 
 modify_index_partition
@@ -2039,7 +2039,7 @@ modify_index_partition
         | PARAMETERS '(' odci_parameters ')'
         | COALESCE parallel_clause?
         | UPDATE BLOCK REFERENCES
-        | UNUSABLE
+        | UNUSABLE ((DEFERRED | IMMEDIATE) INVALIDATION)?
     )
     ;
 
@@ -2857,9 +2857,9 @@ create_java
     ;
 
 create_library
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? LIBRARY (IF NOT EXISTS)? plsql_library_source (
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? LIBRARY (IF NOT EXISTS)? (
         SHARING '=' (METADATA | NONE)
-    )?
+    )? plsql_library_source
     ;
 
 plsql_library_source
@@ -3839,7 +3839,7 @@ property_graph_edge_table
         DESTINATION KEY '(' column_name (',' column_name)* ')' REFERENCES tableview_name (
             '(' column_name (',' column_name)* ')'
         )?
-    )? property_graph_label_clause*
+    )? property_graph_properties? property_graph_label_clause*
     ;
 
 property_graph_options
@@ -4456,6 +4456,8 @@ list_values_clause
 
 table_partition_description
     : (INTERNAL | EXTERNAL)? deferred_segment_creation? read_only_clause? indexing_clause? segment_attributes_clause? (
+        LOCATION '(' external_location_spec (',' external_location_spec)* ')'
+    )? (
         table_compression
         | key_compression
     )? inmemory_table_clause? ilm_clause? (
@@ -5704,6 +5706,7 @@ alter_mapping_table_op
 
 alter_table_action
     : alter_table_properties
+    | alter_external_table_op+
     | PCTTHRESHOLD UNSIGNED_INTEGER
     | MAPPING TABLE alter_mapping_table_op
     | MODIFY XMLTYPE (ALLOW | DISALLOW) (ANYSCHEMA | NONSCHEMA)
@@ -5855,7 +5858,11 @@ nested_table_split_part_clause
     ;
 
 truncate_table_partition
-    : TRUNCATE (partition_extended_names | subpartition_extended_names) (
+    : TRUNCATE (
+        (partition_extended_names | subpartition_extended_names) (
+            ',' (partition_extended_names | subpartition_extended_names)
+        )*
+    ) (
         (DROP ALL? | REUSE)? STORAGE
     )? CASCADE? (update_index_clauses parallel_clause?)?
     ;
@@ -6136,7 +6143,8 @@ drop_column_clause
 
 modify_column_clauses
     : MODIFY (
-        '(' modify_col_properties (',' modify_col_properties)* ')'
+        '(' column_name ')' DROP DOMAIN (PRESERVE CONSTRAINTS)?
+        | '(' modify_col_properties (',' modify_col_properties)* ')'
         | '(' modify_col_visibility (',' modify_col_visibility)* ')'
         | modify_col_properties
         | modify_col_visibility
@@ -6150,7 +6158,7 @@ modify_col_properties
         | UNUSABLE BEFORE (CURRENT EDITION | EDITION edition_name)
     )?
     | column_name datatype? (DOMAIN domain_name)? (
-        DEFAULT (ON NULL_)? expression
+        DEFAULT (ON NULL_)? (FOR (INSERT ONLY | INSERT AND UPDATE | UPDATE))? expression
         | identity_clause
         | DROP IDENTITY
         | DROP DOMAIN (PRESERVE CONSTRAINTS)?
@@ -8320,7 +8328,7 @@ other_function
     | XMLROOT '(' concatenation (',' xmlroot_param_version_part)? (
         ',' xmlroot_param_standalone_part
     )? ')' ('.' general_element_part)*
-    | XMLSERIALIZE '(' (DOCUMENT | CONTENT) concatenation (AS type_spec)? xmlserialize_param_enconding_part? xmlserialize_param_version_part?
+    | XMLSERIALIZE '(' (DOCUMENT | CONTENT) concatenation (AS type_spec (REFERENCE | VALUE)?)? xmlserialize_param_enconding_part? xmlserialize_param_version_part?
         xmlserialize_param_ident_part? ((HIDE | SHOW) DEFAULTS)? ')' ('.' general_element_part)?
     | TIME CHAR_STRING
     | VECTOR '(' (expression | ASTERISK) (',' (expression | identifier | ASTERISK))* ')'
