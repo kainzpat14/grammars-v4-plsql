@@ -2636,7 +2636,7 @@ program_unit
     ;
 
 create_dimension
-    : CREATE DIMENSION identifier level_clause+ (
+    : CREATE DIMENSION (schema_name '.')? id_expression level_clause+ (
         hierarchy_clause
         | attribute_clause
         | extended_attribute_clause
@@ -2739,7 +2739,7 @@ library_name
     ;
 
 alter_dimension
-    : ALTER DIMENSION identifier (
+    : ALTER DIMENSION (IF EXISTS)? (schema_name '.')? id_expression (
         (ADD (level_clause | hierarchy_clause | attribute_clause | extended_attribute_clause))+
         | (
             DROP (
@@ -3132,6 +3132,7 @@ alter_materialized_view
         | allocate_extent_clause
         | deallocate_unused_clause
         | shrink_clause
+        | annotations_clause
         | (cache_or_nocache)
     )? alter_iot_clauses? (USING INDEX physical_attributes_clause)? alter_mv_option1? (
         enable_or_disable QUERY REWRITE
@@ -3373,6 +3374,10 @@ mv_json_clause
 
 mv_xmltype_clause
     : XMLTYPE COLUMN column_name STORE AS (CLOB | BLOB | OBJECT RELATIONAL)
+    ;
+
+json_column_storage_clause
+    : JSON '(' column_name (',' column_name)* ')' STORE AS '(' lob_storage_parameters* ')'
     ;
 
 scoped_table_ref_constraint
@@ -3858,6 +3863,7 @@ relational_table_properties
 relational_table_property
     : immutable_table_clauses
     | blockchain_table_clauses
+    | json_column_storage_clause
     | DEFAULT COLLATION collation_name
     | ON COMMIT ((DROP | PRESERVE) DEFINITION | (DELETE | PRESERVE) ROWS)
     | physical_properties
@@ -3890,7 +3896,9 @@ blockchain_row_retention_clause
     ;
 
 blockchain_hash_and_data_format_clause
-    : HASHING USING SHA2_512_Q VERSION V1_Q
+    : HASHING USING (SHA2_512_Q | SHA2_512) VERSION (V1_Q | identifier) (
+        CONFIGURE UNSIGNED_INTEGER SYSTEM CHAINS PER INSTANCE
+    )? (WITH ROW VERSION)?
     ;
 
 collation_name
@@ -5667,6 +5675,7 @@ mapping_table_clause
 
 key_compression
     : NOCOMPRESS
+    | COMPRESS ADVANCED (LOW | HIGH)?
     | COMPRESS UNSIGNED_INTEGER
     ;
 
@@ -5728,7 +5737,11 @@ modify_column_clauses
     ;
 
 modify_col_properties
-    : column_name datatype? (
+    : column_name (GENERATED ALWAYS)? AS '(' expression ')' (VIRTUAL | MATERIALIZED)? (
+        EVALUATE USING CURRENT EDITION
+        | UNUSABLE BEFORE (CURRENT EDITION | EDITION edition_name)
+    )?
+    | column_name datatype? (
         DEFAULT (ON NULL_)? expression
         | identity_clause
         | DROP IDENTITY
@@ -7200,6 +7213,7 @@ multiset_expression
 relational_expression
     : relational_expression relational_operator relational_expression
     | relational_expression NOT? IN in_elements
+    | compound_expression IS NOT? JSON json_type_modifier?
     | compound_expression
     ;
 
@@ -7775,7 +7789,14 @@ other_function
     | XMLSERIALIZE '(' (DOCUMENT | CONTENT) concatenation (AS type_spec)? xmlserialize_param_enconding_part? xmlserialize_param_version_part?
         xmlserialize_param_ident_part? ((HIDE | SHOW) DEFAULTS)? ')' ('.' general_element_part)?
     | TIME CHAR_STRING
+    | TIME_BUCKET '(' expression ',' expression ',' expression (
+        ',' time_bucket_start_clause
+    )? ')'
     | xmltable
+    ;
+
+time_bucket_start_clause
+    : (START | END) (LAST DAY OF MONTH)? (ON OVERFLOW_ ERROR)?
     ;
 
 over_clause_keyword
@@ -8285,7 +8306,19 @@ datatype
 // Oracle 21c+ native JSON type modifier.
 // https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/Data-Types.html
 json_type_modifier
-    : '(' (ARRAY | OBJECT | SCALAR (NUMBER)?) ')'
+    : '(' json_type_modifier_element (',' json_type_modifier_element)* ')'
+    ;
+
+json_type_modifier_element
+    : VALUE
+    | ARRAY
+    | OBJECT
+    | SCALAR (NUMBER)?
+    | ARRAY '(' (NUMBER (ALLOW | DISALLOW) NULL_ | ASTERISK | SORT) (',' (
+        NUMBER (ALLOW | DISALLOW) NULL_
+        | ASTERISK
+        | SORT
+    ))* ')'
     ;
 
 precision_part
@@ -8702,6 +8735,7 @@ non_reserved_keywords_in_23ai
     | ANY_VALUE
     | APPROXIMATE
     | BLANKLINE
+    | CHAINS
     | CHARS
     | ACCURACY
     | COSINE
@@ -8735,6 +8769,7 @@ non_reserved_keywords_in_23ai
     | WIDECHAR
     | WORDS
     | BOOLEAN_AND_AGG
+    | CONFIGURE
     | COVERAGE
     | DOMAIN
     | ETAG
