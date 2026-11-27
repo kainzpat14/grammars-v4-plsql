@@ -131,6 +131,7 @@ sql_unit
     | create_flashback_archive
     | create_hierarchy
     | create_index
+    | create_multivalue_index
     | create_indextype
     | create_inmemory_join_group
     | create_java
@@ -831,7 +832,9 @@ procedure_body
 create_procedure_body
     : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PROCEDURE (IF NOT EXISTS)? procedure_name (
         '(' parameter (',' parameter)* ')'
-    )? (SHARING '=' (METADATA | NONE))? invoker_rights_clause? default_collation_clause? (PARALLEL_ENABLE | DETERMINISTIC)* (IS | AS) (
+    )? (SHARING '=' (METADATA | NONE))? invoker_rights_clause? default_collation_clause? accessible_by_clause? (
+        PARALLEL_ENABLE | DETERMINISTIC
+    )* (IS | AS) (
         DECLARE? seq_of_declare_specs? body
         | call_spec
         | EXTERNAL
@@ -3985,6 +3988,10 @@ fuzzy_match_option
     : identifier
     ;
 
+create_multivalue_index
+    : CREATE MULTIVALUE INDEX (IF NOT EXISTS)? index_name ON tableview_name table_alias? '(' expression ')' index_properties?
+    ;
+
 // --- Oracle 23ai domain objects -------------------------------------------------
 create_domain
     : CREATE USECASE? FLEXIBLE? DOMAIN (IF NOT EXISTS)? domain_name (
@@ -4216,7 +4223,8 @@ relational_table_properties
     ;
 
 relational_table_property
-    : COLUMN column_name IS OF TYPE ('(' ONLY type_name ')' | '(' type_name ')')
+    : NOT? FOR STAGING
+    | COLUMN column_name IS OF TYPE ('(' ONLY type_name ')' | '(' type_name ')')
     | immutable_table_clauses
     | immutable_row_version_clause
     | blockchain_table_clauses
@@ -4488,7 +4496,8 @@ list_partition_desc
 
 subpartition_template
     : SUBPARTITION TEMPLATE (
-        (
+        '(' ')'
+        | (
             '(' (
                 range_subpartition_desc (',' range_subpartition_desc)*
                 | list_subpartition_desc (',' list_subpartition_desc)*
@@ -4520,6 +4529,10 @@ subpartition_by_hash
 
 subpartition_name
     : partition_name
+    ;
+
+subpartition_split_desc
+    : SUBPARTITION subpartition_name? (range_values_clause | list_values_clause)? partitioning_storage_clause?
     ;
 
 range_subpartition_desc
@@ -4569,7 +4582,7 @@ table_partition_description
         | key_compression
     )? inmemory_table_clause? ilm_clause? (
         OVERFLOW_ segment_attributes_clause?
-    )? (lob_storage_clause | varray_col_properties | nested_table_col_properties)*
+    )? (lob_storage_clause | varray_col_properties | nested_table_col_properties | json_column_storage_clause)*
     ;
 
 partitioning_storage_clause
@@ -5991,8 +6004,7 @@ split_table_partition
     )? INTO '(' (
         range_partition_desc (',' range_partition_desc)*
         | list_partition_desc (',' list_partition_desc)*
-        | range_subpartition_desc (',' range_subpartition_desc)*
-        | list_subpartition_desc (',' list_subpartition_desc)*
+        | subpartition_split_desc (',' subpartition_split_desc)*
         | individual_hash_subparts (',' individual_hash_subparts)*
     ) ')' nested_table_split_part_clause* (
         update_global_index_clause
@@ -7456,7 +7468,10 @@ offset_clause
     ;
 
 fetch_clause
-    : FETCH APPROXIMATE? (FIRST | NEXT) (expression PERCENT_KEYWORD?)? (TO expression)? (ROW | ROWS) (ONLY | WITH TIES) (
+    : FETCH (APPROXIMATE | APPROX | EXACT)? (FIRST | NEXT) (expression PERCENT_KEYWORD?)? (TO expression)? (
+        ROW
+        | ROWS
+    ) (ONLY | WITH TIES) (
         WITH TARGET ACCURACY (expression PERCENT_KEYWORD?)? (
             PARAMETERS '(' vector_index_parameter (',' vector_index_parameter)* ')'
         )?
@@ -7700,7 +7715,7 @@ row_pattern_partition_clause
     ;
 
 row_pattern_order_clause
-    : ORDER BY order_by_elements
+    : ORDER BY order_by_elements (',' order_by_elements)*
     ;
 
 row_pattern_measures_clause
@@ -8394,7 +8409,9 @@ json_column_definition
     : expression json_value_return_type? (EXISTS? PATH CHAR_STRING | TRUNCATE (PATH CHAR_STRING)?)? (
         TYPE '(' (STRICT | LAX) ')'
     )? (json_query_on_error_clause | json_query_on_empty_clause | json_value_on_mismatch_clause)*
-    | expression json_query_return_type? TRUNCATE? FORMAT JSON ((ALLOW | DISALLOW) SCALARS)? json_query_wrapper_clause? PATH CHAR_STRING
+    | expression json_query_return_type? TRUNCATE? FORMAT JSON ((ALLOW | DISALLOW) SCALARS)? json_query_wrapper_clause? PATH CHAR_STRING (
+        json_query_on_error_clause | json_query_on_empty_clause | json_value_on_mismatch_clause
+    )*
     | NESTED PATH? expression ('[' ASTERISK ']')? json_column_clause
     | expression FOR ORDINALITY
     ;
@@ -8472,6 +8489,9 @@ literal
     | string_function
     | numeric
     | numeric_negative
+    | MULTIVALUE
+    | APPROX
+    | EXACT
     | MAXVALUE
     ;
 
@@ -9095,6 +9115,7 @@ grant_object_name
     | DIRECTORY dir_object_name
     | EDITION schema_object_name
     | MINING MODEL (schema_object_name '.')? schema_object_name
+    | SCHEMA schema_name
     | JAVA (SOURCE | RESOURCE) schema_object_name
     | SQL TRANSLATION PROFILE schema_object_name
     ;
@@ -9148,6 +9169,7 @@ argument
         | expression
     ) '=' '>' expression
     | identifier datatype
+    | expression DEFAULT expression ON CONVERSION ERROR
     | ASTERISK
     ;
 
