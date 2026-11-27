@@ -77,6 +77,7 @@ sql_unit
     | alter_database_link
     | alter_dimension
     | alter_diskgroup
+    | alter_duality_view
     | alter_domain
     | alter_flashback_archive
     | alter_function
@@ -121,6 +122,7 @@ create_cluster
     | create_database
     | create_database_link
     | create_dimension
+    | create_duality_view
     | create_domain
     | create_directory
     | create_diskgroup
@@ -131,6 +133,8 @@ create_cluster
     | create_indextype
     | create_inmemory_join_group
     | create_java
+    | create_json_collection_table
+    | create_json_collection_view
     | create_library
     | create_lockdown_profile
     | create_materialized_view
@@ -164,6 +168,7 @@ create_cluster
     | drop_database_link
     | drop_directory
     | drop_diskgroup
+    | drop_duality_view
     | drop_domain
     | drop_edition
     | drop_flashback_archive
@@ -3427,6 +3432,102 @@ oracle_namespace
     ;
 
 //https://docs.oracle.com/cd/E11882_01/server.112/e41084/statements_5001.htm#SQLRF01201
+// --- Oracle 23ai JSON collection and relational duality views ----------------
+create_json_collection_table
+    : CREATE (OR REPLACE)? JSON COLLECTION TABLE (IF NOT EXISTS)? tableview_name relational_table (
+        WITH (NO)? ETAG
+    )?
+    ;
+
+create_json_collection_view
+    : CREATE (OR REPLACE)? JSON COLLECTION VIEW (IF NOT EXISTS)? tableview_name AS select_only_statement
+    ;
+
+create_duality_view
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? (FORCE | NOFORCE)? JSON RELATIONAL DUALITY VIEW (
+        IF NOT EXISTS
+    )? (schema_name '.')? id_expression ((DISABLE | ENABLE) LOGICAL REPLICATION)? AS (
+        select_only_statement
+        | duality_view_definition
+    ) duality_view_tags*
+    ;
+
+duality_view_definition
+    : duality_view_element
+    ;
+
+duality_view_element
+    : (schema_name '.')? duality_field_name duality_view_annotation* (
+        '{' duality_view_field* '}'
+        | '[' duality_view_element (',' duality_view_element)* ']'
+    )
+    ;
+
+duality_view_annotation
+    : AT_SIGN duality_annotation_name ('(' duality_view_annotation_arg (',' duality_view_annotation_arg)* ')')?
+    ;
+
+duality_annotation_name
+    : identifier
+    | INSERT
+    | UPDATE
+    | DELETE
+    ;
+
+duality_field_name
+    : identifier
+    | DELIMITED_ID
+    | INTRODUCER id_expression
+    ;
+
+duality_view_annotation_arg
+    : identifier ':' duality_view_annotation_value
+    ;
+
+duality_view_annotation_value
+    : '[' (CHAR_STRING (',' CHAR_STRING)*)? ']'
+    | CHAR_STRING
+    | identifier
+    ;
+
+duality_view_field
+    : duality_field_name ':' duality_view_value
+    | duality_field_name duality_view_element
+    | duality_field_name
+    ;
+
+duality_view_value
+    : duality_view_element
+    | '[' (duality_view_element (',' duality_view_element)*)? ']'
+    | expression
+    ;
+
+duality_view_tags
+    : WITH duality_view_tag+
+    ;
+
+duality_view_tag
+    : CHECK
+    | NOCHECK
+    | ETAG
+    | NOINSERT
+    | INSERT
+    | NOUPDATE
+    | UPDATE
+    | NODELETE
+    | DELETE
+    ;
+
+alter_duality_view
+    : ALTER JSON RELATIONAL DUALITY VIEW (IF EXISTS)? (schema_name '.')? id_expression (
+        DISABLE | ENABLE
+    ) LOGICAL REPLICATION
+    ;
+
+drop_duality_view
+    : DROP JSON RELATIONAL DUALITY VIEW (IF EXISTS)? (schema_name '.')? id_expression
+    ;
+
 // --- Oracle 23ai indextype, property graph and vector index objects ------------
 create_indextype
     : CREATE (OR REPLACE)? INDEXTYPE (IF NOT EXISTS)? (schema_name '.')? id_expression (
@@ -5849,7 +5950,7 @@ identity_options
     ;
 
 virtual_column_definition
-    : column_name (datatype (COLLATE column_collation_name)?)? (VISIBLE | INVISIBLE)? virtual_column_expression? VIRTUAL?
+    : column_name (datatype (COLLATE column_collation_name)?)? (VISIBLE | INVISIBLE)? virtual_column_expression? (VIRTUAL | MATERIALIZED)?
         evaluation_edition_clause? (UNUSABLE BEFORE (CURRENT EDITION | EDITION edition_name))? (
         UNUSABLE BEGINNING WITH ((CURRENT | NULL_) EDITION | EDITION edition_name)
     )? inline_constraint* by_user_for_statistics_clause?
@@ -7497,14 +7598,20 @@ json_constructor
 json_constructor_entry
     : KEY? CHAR_STRING (IS | ':') json_constructor_value json_constructor_tags?
     | UNNEST '(' subquery ')'
+    | expression AS FLEX COLUMN
     | expression
     ;
 
 json_constructor_value
     : json_constructor
+    | json_object_constructor
     | '[' (subquery | json_constructor_entry (',' json_constructor_entry)*) ']'
     | '(' subquery ')'
     | expression
+    ;
+
+json_object_constructor
+    : '{' (json_constructor_entry (',' json_constructor_entry)*)? '}'
     ;
 
 json_constructor_tags
@@ -8600,6 +8707,7 @@ non_reserved_keywords_in_23ai
     | COSINE
     | CUSTOM
     | DISPLAY
+    | DUALITY
     | DISTANCE
     | DOT
     | EUCLIDEAN
@@ -8637,6 +8745,7 @@ non_reserved_keywords_in_23ai
     | LABELED
     | MLE
     | NODELETE
+    | NOINSERT
     | NOUPDATE
     | PREPEND
     | REMOVE_SET
