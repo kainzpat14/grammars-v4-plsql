@@ -557,7 +557,7 @@ match_string
 create_function_body
     : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? FUNCTION (IF NOT EXISTS)? function_name (
         '(' parameter (',' parameter)* ')'
-    )? RETURN type_spec (SQL_MACRO '(' (SCALAR | TABLE | identifier)? ')')? (SHARING '=' (METADATA | NONE))? (
+    )? RETURN type_spec (SQL_MACRO '(' (SCALAR | TABLE)? ')')? (SHARING '=' (METADATA | NONE))? (
         invoker_rights_clause
         | accessible_by_clause
         | default_collation_clause
@@ -587,8 +587,9 @@ parallel_enable_clause
 partition_by_clause
     : '(' PARTITION expression BY (
         ANY (CLUSTER BY '(' column_name (',' column_name)* ')')?
+        | VALUE paren_column_list
         | (HASH | RANGE | LIST) paren_column_list
-    ) (ORDER BY '(' column_name (',' column_name)* ')')? streaming_clause? ')'
+    ) (ORDER BY (paren_column_list | column_name))? streaming_clause? ')'
     ;
 
 result_cache_clause
@@ -605,7 +606,7 @@ accessible_by_clause
     ;
 
 default_collation_clause
-    : DEFAULT COLLATION USING_NLS_COMP
+    : DEFAULT COLLATION (USING_NLS_COMP | id_expression)
     ;
 
 aggregate_clause
@@ -923,7 +924,8 @@ create_trigger
     ;
 
 trigger_follows_clause
-    : ((REVERSE | FORWARD) CROSSEDITION)? ((FOLLOWS | PRECEDES) trigger_name (',' trigger_name)*)?
+    : (REVERSE | FORWARD) CROSSEDITION ((FOLLOWS | PRECEDES) trigger_name (',' trigger_name)*)?
+    | (FOLLOWS | PRECEDES) trigger_name (',' trigger_name)*
     ;
 
 trigger_when_clause
@@ -955,7 +957,11 @@ trigger_body
     ;
 
 compound_trigger_block
-    : COMPOUND TRIGGER seq_of_declare_specs? timing_point_section+ END trigger_name?
+    : COMPOUND TRIGGER (
+        (ENABLE | DISABLE)
+        | (FOLLOWS | PRECEDES) trigger_name (',' trigger_name)*
+        | trigger_when_clause
+    )* seq_of_declare_specs? timing_point_section+ END trigger_name?
     ;
 
 timing_point_section
@@ -1087,7 +1093,9 @@ accessible_by_item
 
 // Type body (PL/SQL, has END) — requires semicolon, solidus optional after
 create_type_body
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TYPE (IF NOT EXISTS)? type_body
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TYPE (IF NOT EXISTS)? type_body (
+        SHARING '=' (METADATA | NONE)
+    )?
     ;
 
 // Create Type Specific Clauses
@@ -1099,7 +1107,7 @@ type_definition
 object_type_def
     : invoker_rights_clause? (object_as_part | object_under_part) sqlj_object_type? (
         '(' object_member_spec (',' object_member_spec)* ')'
-    )? (NOT? PERSISTABLE)? element_spec* modifier_clause*
+    )? (NOT? PERSISTABLE)? element_spec* modifier_clause* (NOT? (FINAL | INSTANTIABLE))?
     ;
 
 object_as_part
@@ -1219,7 +1227,15 @@ type_function_spec
     : FUNCTION function_name ('(' type_elements_parameter (',' type_elements_parameter)* ')')? RETURN (
         type_spec
         | SELF AS RESULT
-    ) ((IS | AS) call_spec | EXTERNAL VARIABLE? NAME expression)?
+    ) (
+        DETERMINISTIC
+        | PIPELINED
+        | RESULT_CACHE
+        | parallel_enable_clause
+        | accessible_by_clause
+        | invoker_rights_clause
+        | SHARD_ENABLE
+    )* ((IS | AS) call_spec | EXTERNAL VARIABLE? NAME expression)?
     ;
 
 constructor_spec
@@ -1992,9 +2008,13 @@ monitoring_nomonitoring
 
 rebuild_clause
     : REBUILD (
-        (PARTITION partition_name | SUBPARTITION subpartition_name)? (
-            (DEFERRED | IMMEDIATE) INVALIDATION
-        )? (REVERSE | NOREVERSE)?
+        (PARTITION partition_name | SUBPARTITION subpartition_name) (
+            INDEXING (FULL | PARTIAL)
+        )? ((DEFERRED | IMMEDIATE) INVALIDATION)? (REVERSE | NOREVERSE)?
+        | INDEXING (FULL | PARTIAL)
+        | (DEFERRED | IMMEDIATE) INVALIDATION (REVERSE | NOREVERSE)?
+        | REVERSE
+        | NOREVERSE
     )? (
         parallel_clause
         | TABLESPACE tablespace
@@ -2097,7 +2117,9 @@ split_index_partition
 index_partition_description
     : PARTITION (
         partition_name (
-            (segment_attributes_clause | key_compression)* (USABLE | UNUSABLE)?
+            (segment_attributes_clause | key_compression)+ (USABLE | UNUSABLE)?
+            | USABLE
+            | UNUSABLE
             | PARAMETERS '(' odci_parameters ')'
         )?
         | USABLE
@@ -2693,7 +2715,7 @@ sql_statement_shortcut
     ;
 
 drop_index
-    : DROP INDEX index_name (IF EXISTS)? FORCE?
+    : DROP INDEX (IF EXISTS)? index_name (IF EXISTS)? ((DEFERRED | IMMEDIATE) INVALIDATION)? ONLINE? FORCE?
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/DISASSOCIATE-STATISTICS.html
@@ -3442,7 +3464,7 @@ alter_materialized_zonemap
     ;
 
 drop_materialized_zonemap
-    : DROP MATERIALIZED ZONEMAP zonemap_name
+    : DROP MATERIALIZED ZONEMAP (IF EXISTS)? zonemap_name
     ;
 
 zonemap_refresh_clause
@@ -3492,9 +3514,7 @@ drop_operator
 create_operator
     : CREATE (OR REPLACE)? OPERATOR (IF NOT EXISTS)? operator_name (
         SHARING '=' (METADATA | NONE)
-    )? BINDING binding_clause (COMMA binding_clause)* (
-        SHARING '=' (METADATA | NONE)
-    )?
+    )? BINDING binding_clause (COMMA binding_clause)*
     ;
 
 binding_clause
@@ -3777,6 +3797,10 @@ duality_view_tags
     : WITH duality_view_tag+
     ;
 
+duality_table_tags
+    : WITH (NOINSERT | INSERT | NOUPDATE | UPDATE | NODELETE | DELETE)+
+    ;
+
 duality_view_tag
     : CHECK
     | NOCHECK
@@ -3929,7 +3953,11 @@ comment_on_edition
     ;
 
 set_role_statement
-    : SET ROLE (NONE | ALL (EXCEPT role_name (',' role_name)*)? | role_name (',' role_name)*)
+    : SET ROLE (
+        NONE
+        | ALL (EXCEPT role_name (',' role_name)*)?
+        | role_name (',' role_name)* (IDENTIFIED BY (id_expression | CHAR_STRING))?
+    )
     ;
 
 comment_on_schema_object
@@ -4011,7 +4039,7 @@ drop_dimension
     ;
 
 create_cluster
-    : CREATE CLUSTER (IF NOT EXISTS)? cluster_name '(' column_name datatype (COLLATE column_collation_name)? SORT? (
+    : CREATE CLUSTER (IF NOT EXISTS)? cluster_name (SHARING '=' (METADATA | NONE))? '(' column_name datatype (COLLATE column_collation_name)? SORT? (
         ',' column_name datatype (COLLATE column_collation_name)? SORT?
     )* ')' (
         physical_attributes_clause
@@ -4021,7 +4049,7 @@ create_cluster
         | (SINGLE TABLE)? HASHKEYS UNSIGNED_INTEGER (HASH IS expression)?
         | HASH IS expression
         | SIZE size_clause
-    )* parallel_clause? (ROWDEPENDENCIES | NOROWDEPENDENCIES)? (CACHE | NOCACHE)?
+    )* (table_partitioning_clauses)? parallel_clause? (ROWDEPENDENCIES | NOROWDEPENDENCIES)? (CACHE | NOCACHE)?
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-PROFILE.html
@@ -4113,7 +4141,7 @@ xmltype_virtual_columns
     ;
 
 xmltype_column_properties
-    : XMLTYPE COLUMN? column_name xmltype_storage? xmlschema_spec? xmltype_storage*
+    : XMLTYPE COLUMN? column_name xmltype_storage? xmlschema_spec? (STORE (ALL)? VARRAYS AS (LOBS | TABLES))?
     ;
 
 xmltype_storage
@@ -4173,7 +4201,8 @@ relational_table_properties
     ;
 
 relational_table_property
-    : immutable_table_clauses
+    : COLUMN column_name IS OF TYPE ('(' ONLY type_name ')' | '(' type_name ')')
+    | immutable_table_clauses
     | immutable_row_version_clause
     | blockchain_table_clauses
     | json_column_storage_clause
@@ -4299,8 +4328,10 @@ zonemap_clause
 logical_replication_clause
     : DISABLE LOGICAL REPLICATION
     | ENABLE LOGICAL REPLICATION (
-        ((ALL | ALLOW NOVALIDATE) KEYS)? (NO? PARTIAL JSON)?
-    )?
+        ((ALL | ALLOW NOVALIDATE) KEYS) (NO? PARTIAL JSON)?
+        | NO? PARTIAL JSON
+    )
+    | ENABLE LOGICAL REPLICATION
     ;
 
 table_name
@@ -5016,7 +5047,7 @@ upgrade_table_clause
     ;
 
 truncate_table
-    : TRUNCATE TABLE tableview_name ((PRESERVE | PURGE) (MATERIALIZED VIEW LOG)?)? ((DROP ALL? | REUSE) STORAGE)? CASCADE?
+    : TRUNCATE TABLE tableview_name ((PRESERVE | PURGE) (MATERIALIZED VIEW LOG | SNAPSHOT LOG)?)? ((DROP ALL? | REUSE) STORAGE)? CASCADE?
     ;
 
 drop_table
@@ -5775,6 +5806,7 @@ alter_mapping_table_op
 
 alter_table_action
     : alter_table_properties
+    | immutable_table_clauses
     | MODIFY table_partitioning_clauses (
         update_index_clauses | parallel_clause | ONLINE
     )*
@@ -5848,8 +5880,8 @@ add_table_partition
         | PARTITION partition_name? (TABLESPACE tablespace)? key_compression? UNUSABLE?
         | PARTITION partition_name (',' PARTITION partition_name)+ (BEFORE PARTITION partition_name)? parallel_clause?
         | OVERFLOW_ (
-            TABLESPACE tablespace
-            | '(' partitioning_storage_clause (',' partitioning_storage_clause)* ')'
+            (PARTITION)? TABLESPACE tablespace
+            | '(' (PARTITION)? partitioning_storage_clause (',' (PARTITION)? partitioning_storage_clause)* ')'
             | segment_attributes_clause
         )+
     ) dependent_tables_clause? (update_index_clauses parallel_clause?)?
@@ -5873,6 +5905,7 @@ merge_table_partition
         | ONLINE
         | parallel_clause
         | dependent_tables_clause
+        | INCLUDING ROWS where_clause
     )*
     ;
 
@@ -5880,9 +5913,26 @@ dependent_tables_clause
     : DEPENDENT TABLES '(' dependent_table (',' dependent_table)* ')'
     ;
 
+table_partition_attributes
+    : (
+        segment_attributes_clause
+        | table_compression
+        | key_compression
+        | read_only_clause
+        | indexing_clause
+        | inmemory_table_clause
+        | ilm_clause
+        | deferred_segment_creation
+        | OVERFLOW_ segment_attributes_clause?
+        | lob_storage_clause
+        | varray_col_properties
+        | nested_table_col_properties
+    )+
+    ;
+
 dependent_table
-    : tableview_name '(' (PARTITION | SUBPARTITION) partition_name table_partition_description? (
-        ',' (PARTITION | SUBPARTITION) partition_name table_partition_description?
+    : tableview_name '(' (PARTITION | SUBPARTITION) partition_name table_partition_attributes? (
+        ',' (PARTITION | SUBPARTITION) partition_name table_partition_attributes?
     )* ')'
     ;
 
@@ -5936,8 +5986,8 @@ split_table_partition
     ;
 
 nested_table_split_part_clause
-    : NESTED TABLE column_name INTO '(' (PARTITION | SUBPARTITION) partition_name table_partition_description? (
-        ',' (PARTITION | SUBPARTITION) partition_name table_partition_description?
+    : NESTED TABLE column_name INTO '(' (PARTITION | SUBPARTITION) partition_name table_partition_attributes? (
+        ',' (PARTITION | SUBPARTITION) partition_name table_partition_attributes?
     )* ')'
     ;
 
@@ -5948,7 +5998,7 @@ truncate_table_partition
         )*
     ) (
         (DROP ALL? | REUSE)? STORAGE
-    )? CASCADE? (update_index_clauses parallel_clause?)?
+    )? CASCADE? ((DEFERRED | IMMEDIATE) INVALIDATION)? (update_index_clauses parallel_clause?)?
     ;
 
 exchange_table_partition
@@ -5996,8 +6046,9 @@ modify_opaque_type_clause
     ;
 
 rename_lob_clause
-    : RENAME LOB '(' column_name ')' lob_segname (PARTITION | SUBPARTITION) partition_name TO partition_name
-    | RENAME LOB '(' column_name ')' lob_segname TO lob_segname
+    : RENAME LOB '(' column_name ')' lob_segname? (
+        (PARTITION | SUBPARTITION) partition_name
+    )? TO (partition_name | lob_segname)
     ;
 
 modify_varray_clause
@@ -6096,7 +6147,14 @@ update_global_index_clause
     ;
 
 update_all_indexes_clause
-    : UPDATE INDEXES ('(' update_all_indexes_index_clause ')')?
+    : UPDATE INDEXES ('(' (
+        update_all_indexes_index_clause
+        | update_index_conversion (',' update_index_conversion)*
+    ) ')')?
+    ;
+
+update_index_conversion
+    : index_name (LOCAL | GLOBAL (PARTITION BY HASH '(' column_name (',' column_name)* ')' PARTITIONS UNSIGNED_INTEGER)?)
     ;
 
 update_all_indexes_index_clause
@@ -6130,7 +6188,7 @@ index_attributes
         physical_attributes_clause
         | logging_clause
         | ONLINE
-        | TABLESPACE (tablespace | DEFAULT)
+        | TABLESPACE (SET tablespace | tablespace | DEFAULT)
         | key_compression
         | sort_or_nosort
         | REVERSE
@@ -6184,7 +6242,7 @@ index_org_overflow_clause
 
 column_clauses
     : add_modify_drop_column_clauses
-    | COLUMN column_name IS OF TYPE '(' ONLY? type_name ')'
+    | COLUMN column_name IS OF TYPE ('(' ONLY type_name ')' | '(' type_name ')')
     | rename_column_clause
     | modify_collection_retrieval
     | modify_lob_storage_clause
@@ -6258,6 +6316,7 @@ modify_col_properties
         | DROP IDENTITY
         | DROP DOMAIN (PRESERVE CONSTRAINTS)?
         | RESERVABLE
+        | NOT RESERVABLE
     )? (ENCRYPT encryption_spec | DECRYPT)? inline_constraint* lob_storage_clause? annotations_clause?
     //TODO alter_xmlschema_clause
     ;
@@ -6798,10 +6857,11 @@ loop_statement
 // Loop Specific Clause
 
 cursor_loop_param
-    : index_name IN REVERSE? lower_bound range_separator = '..' upper_bound (BY expression)? (
+    : index_name IN REVERSE? lower_bound range_separator = '..' upper_bound (BY expression)? (WHILE condition)? (
         ',' lower_bound range_separator = '..' upper_bound (BY expression)?
     )*
-    | index_name IN (INDICES OF (general_element | '(' subquery ')') | VALUES OF general_element)
+    | index_name IN (INDICES OF (general_element | '(' subquery ')') | VALUES OF (general_element | '(' subquery ')'))
+    | index_name IN expression (WHILE condition)?
     | record_name type_spec IN (
         cursor_name ('(' expressions_? ')')?
         | '(' select_statement ')'
@@ -7062,11 +7122,16 @@ explain_statement
         | delete_statement
         | insert_statement
         | merge_statement
+        | create_index
+        | alter_index
+        | create_table
+        | drop_index
+        | truncate_table
     )
     ;
 
 select_only_statement
-    : subquery
+    : subquery subquery_restriction_clause?
     ;
 
 select_statement
@@ -7127,7 +7192,7 @@ add_calc_meas_clause
     ;
 
 subquery
-    : with_clause? subquery_basic_elements subquery_operation_part* subquery_restriction_clause?
+    : with_clause? subquery_basic_elements subquery_operation_part*
     ;
 
 // A subquery that must not start with (or contain, parenthesized) a WITH clause.
@@ -7180,7 +7245,7 @@ table_ref
     ;
 
 table_ref_aux
-    : table_ref_aux_internal flashback_query_clause* ({this.isNotStartOfJoin()}? table_alias)? duality_view_tags?
+    : table_ref_aux_internal flashback_query_clause* ({this.isNotStartOfJoin()}? table_alias)? duality_table_tags?
     ;
 
 table_ref_aux_internal
@@ -7415,7 +7480,6 @@ delete_statement
 
 insert_statement
     : INSERT (single_table_insert | multi_table_insert)
-    | INSERT INTO tableview_name BY NAME select_statement
     ;
 
 // Insert Specific Clauses
@@ -7431,7 +7495,7 @@ multi_table_insert
     ;
 
 multi_table_element
-    : insert_into_clause (values_clause | update_set_clause)? error_logging_clause?
+    : insert_into_clause (values_clause | update_set_clause) error_logging_clause?
     ;
 
 conditional_insert_clause
@@ -7447,7 +7511,7 @@ conditional_insert_else_part
     ;
 
 insert_into_clause
-    : INTO general_table_ref (FIELDS)? paren_column_list?
+    : INTO general_table_ref (FIELDS)? (BY NAME)? paren_column_list?
     ;
 
 values_clause
@@ -7849,7 +7913,7 @@ relational_expression
         | VALUE
         | OBJECT
         | ARRAY
-        | SCALAR (NUMBER)?
+        | SCALAR
     )? ((ALLOW | DISALLOW) SCALARS)?
     | compound_expression IS NOT? (SOURCE | DESTINATION) OF compound_expression
     | compound_expression IS NOT? (TRUE | FALSE | UNKNOWN)
@@ -8601,12 +8665,12 @@ window_clause
     ;
 
 window_specification
-    : identifier AS '(' query_partition_clause? order_by_clause? windowing_clause? ')'
+    : identifier AS '(' identifier? query_partition_clause? order_by_clause? windowing_clause? ')'
     ;
 
 windowing_clause
     : windowing_type (BETWEEN windowing_elements AND windowing_elements | windowing_elements) (
-        EXCLUDE ((CURRENT ROW | GROUP | TIES | NO OTHERS) | PEER GROUP)
+        EXCLUDE (CURRENT ROW | GROUP | TIES | NO OTHERS)
     )?
     ;
 
@@ -8997,7 +9061,7 @@ grant_object_name
     | USER user_object_name (',' user_object_name)*
     | DIRECTORY dir_object_name
     | EDITION schema_object_name
-    | (MINING)? MODEL schema_object_name
+    | MINING MODEL (schema_object_name '.')? schema_object_name
     | JAVA (SOURCE | RESOURCE) schema_object_name
     | SQL TRANSLATION PROFILE schema_object_name
     ;
@@ -9045,7 +9109,12 @@ argument
         | expression
     ) '=' '>' expression
     | identifier datatype
-    | expression (PARTITION BY expressions_)? (ORDER BY expressions_)?
+    | expression (
+        PARTITION BY '(' column_name (',' column_name)* ')' (
+            ORDER BY '(' order_by_elements ')'
+        )?
+        | ORDER BY '(' order_by_elements ')'
+    )
     | ASTERISK
     ;
 
@@ -9072,7 +9141,7 @@ json_type_modifier
 json_type_modifier_element
     : VALUE
     | ARRAY
-    | OBJECT
+    | OBJECT (',' LIMIT UNSIGNED_INTEGER)?
     | SCALAR (
         NUMBER
         | STRING
@@ -9086,7 +9155,7 @@ json_type_modifier_element
         | INTERVAL YEAR TO MONTH
         | INTERVAL DAY TO SECOND
     )?
-    | ARRAY '(' (NUMBER (ALLOW | DISALLOW) NULL_ | ASTERISK | SORT) (',' (
+    | ARRAY '(' (NUMBER (ALLOW | DISALLOW) NULL_ (',' UNSIGNED_INTEGER)? | ASTERISK | SORT) (',' (
         NUMBER (ALLOW | DISALLOW) NULL_
         | ASTERISK
         | SORT
@@ -9505,6 +9574,9 @@ non_reserved_keywords_in_18c
 // Oracle 23ai keywords that are not reserved and may still be identifiers.
 non_reserved_keywords_in_23ai
     : ADD_SET
+    | FEATURE_COMPARE
+    | SHARD_ENABLE
+    | SHARE_OF
     | PEER
     | ANY_VALUE
     | APPROX_COUNT
