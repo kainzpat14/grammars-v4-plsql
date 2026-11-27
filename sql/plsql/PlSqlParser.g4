@@ -761,7 +761,7 @@ procedure_spec
 function_spec
     : FUNCTION identifier ('(' parameter ( ',' parameter)* ')')? RETURN type_spec invoker_rights_clause? (
         DETERMINISTIC
-        | PIPELINED
+        | PIPELINED ((ROW | TABLE) POLYMORPHIC)?
         | parallel_enable_clause
         | RESULT_CACHE
         | streaming_clause
@@ -1859,7 +1859,7 @@ create_index
         cluster_index_clause
         | table_index_clause
         | bitmap_join_index_clause
-    ) (USABLE | UNUSABLE)? ((DEFERRED | IMMEDIATE) INVALIDATION)?
+    ) (USABLE | UNUSABLE)? ((DEFERRED | IMMEDIATE) INVALIDATION)? index_properties?
     ;
 
 cluster_index_clause
@@ -2838,7 +2838,7 @@ revoke_statement
     ;
 
 revoke_system_privilege
-    : (system_privilege | role_name | ALL PRIVILEGES) FROM revokee_clause
+    : (system_privilege | role_name | CONNECT | ALL PRIVILEGES) FROM revokee_clause
     ;
 
 revokee_clause
@@ -2861,6 +2861,7 @@ on_object_clause
         | MINING MODEL (schema_name '.')? mmn = id_expression
         | JAVA (SOURCE | RESOURCE) (schema_name '.')? o2 = id_expression
         | SQL TRANSLATION PROFILE (schema_name '.')? p = id_expression
+        | ANY TABLE
     )
     ;
 
@@ -3477,6 +3478,7 @@ new_values_clause
 mv_log_purge_clause
     : PURGE (
         IMMEDIATE (SYNCHRONOUS | ASYNCHRONOUS)?
+        | NEXT expression
         | START WITH expression NEXT expression
         | REPEAT INTERVAL expression (DAY | HOUR | MINUTE)
     )
@@ -4168,7 +4170,8 @@ create_table
         | SHARDED
         | DUPLICATED
         | IMMUTABLE? BLOCKCHAIN
-        | IMMUTABLE
+        | MUTABLE
+    | IMMUTABLE
     )? TABLE (IF NOT EXISTS)? (schema_name '.')? table_name (IF NOT EXISTS)? (
         SHARING '=' (METADATA | EXTENDED? DATA | NONE)
     )? (relational_table | xmltype_table | object_table) memoptimize_read_write_clause? (
@@ -4217,7 +4220,7 @@ object_type
     ;
 
 oid_index_clause
-    : OIDINDEX index_name? '(' (physical_attributes_clause | TABLESPACE tablespace)+ ')'
+    : OIDINDEX index_name? ('(' (physical_attributes_clause | TABLESPACE tablespace)+ ')')?
     ;
 
 oid_clause
@@ -4473,7 +4476,12 @@ composite_hash_partitions
         | subpartition_by_list
         | subpartition_by_hash
     ) (
-        range_partition_desc (',' range_partition_desc)*
+        PARTITION partition_name? '(' (
+            range_subpartition_desc (',' range_subpartition_desc)*
+            | list_subpartition_desc (',' list_subpartition_desc)*
+            | individual_hash_subparts (',' individual_hash_subparts)*
+        ) ')'
+        | range_partition_desc (',' range_partition_desc)*
         | list_partition_desc (',' list_partition_desc)*
         | individual_hash_partitions
         | hash_partitions_by_quantity
@@ -6876,6 +6884,7 @@ label_declaration
 statement
     : body
     | block
+    | pragma_declaration
     | assignment_statement
     | continue_statement
     | exit_statement
@@ -6928,10 +6937,20 @@ loop_statement
 // Loop Specific Clause
 
 cursor_loop_param
-    : index_name IN REVERSE? lower_bound range_separator = '..' upper_bound (BY expression)? (WHILE condition)? (
+    : index_name (IMMUTABLE | MUTABLE type_spec?)? IN REVERSE? lower_bound range_separator = '..' upper_bound (BY expression)? (
+        WHILE condition | WHEN condition
+    )? (
         ',' lower_bound range_separator = '..' upper_bound (BY expression)?
     )*
-    | index_name IN (INDICES OF (general_element | '(' subquery ')') | VALUES OF (general_element | '(' subquery ')'))
+    | index_name IN (INDICES OF (general_element | '(' subquery ')') | VALUES OF (general_element | '(' subquery ')')) (
+        WHILE condition | WHEN condition
+    )?
+    | record_name type_spec IN (INDICES OF | VALUES OF | PAIRS OF) (
+        general_element
+        | '(' subquery ')'
+        | '(' EXECUTE IMMEDIATE expression using_clause? ')'
+    )
+    | index_name IN lower_bound (',' REPEAT expression)* (WHILE condition | WHEN condition)?
     | index_name IN expression (WHILE condition)?
     | record_name type_spec IN (
         cursor_name ('(' expressions_? ')')?
@@ -8196,7 +8215,8 @@ case_else_part_expression
     ;
 
 atom
-    : bind_variable
+    : json_constructor
+    | bind_variable
     | constant
     | inquiry_directive
     | general_element (json_accessor | '.' general_element_part)* outer_join_sign?
@@ -9224,7 +9244,10 @@ argument
     | (identifier '=' '>')? (FINAL | RUNNING)? expression
     | (DISTINCT | ALL | UNIQUE) (FINAL | RUNNING)? expression
     | (
-        FOR index_name IN lower_bound range_separator = '..' upper_bound (INDEX expression)?
+        FOR index_name IN lower_bound range_separator = '..' upper_bound (
+            INDEX expression
+            | SEQUENCE '=' '>' expression
+        )?
         | expression
     ) '=' '>' expression
     | identifier datatype
