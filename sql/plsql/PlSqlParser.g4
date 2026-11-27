@@ -1236,7 +1236,7 @@ type_function_spec
         | accessible_by_clause
         | invoker_rights_clause
         | SHARD_ENABLE
-    )* ((IS | AS) call_spec | EXTERNAL VARIABLE? NAME expression)?
+    )* ((IS | AS) call_spec | EXTERNAL VARIABLE? NAME expression)? ';'?
     ;
 
 constructor_spec
@@ -2087,7 +2087,7 @@ modify_index_partition
     : MODIFY PARTITION partition_name (
         modify_index_partitions_ops+
         | PARAMETERS '(' odci_parameters ')'
-        | COALESCE (parallel_clause | CLEANUP)?
+        | COALESCE (parallel_clause | CLEANUP ONLY?)?
         | CLEANUP ONLY?
         | UPDATE BLOCK REFERENCES
         | UNUSABLE ((DEFERRED | IMMEDIATE) INVALIDATION)? ONLINE?
@@ -2530,7 +2530,7 @@ column_association
 function_association
     : (
         FUNCTIONS function_name (',' function_name)*
-        | PACKAGES package_name (',' package_name)*
+        | PACKAGES (schema_name '.')? package_name (',' (schema_name '.')? package_name)*
         | TYPES type_name (',' type_name)*
         | INDEXES index_name (',' index_name)*
         | INDEXTYPES indextype_name (',' indextype_name)*
@@ -4158,7 +4158,7 @@ xmltype_column_properties
 xmltype_storage
     : STORE AS (
         OBJECT RELATIONAL
-        | (SECUREFILE | BASICFILE)? TRANSPORTABLE? (CLOB | BINARY XML) (
+        | (SECUREFILE | BASICFILE)? NOT? TRANSPORTABLE? (CLOB | BINARY XML) (
             lob_segname ('(' lob_parameters ')')?
             | '(' lob_parameters ')'
         )?
@@ -5834,10 +5834,10 @@ alter_table_action
         | '(' type_name ')'
     )
     | alter_external_table_op+
+    | OVERFLOW_
     | PCTTHRESHOLD UNSIGNED_INTEGER
     | MAPPING TABLE alter_mapping_table_op
     | MODIFY XMLTYPE (ALLOW | DISALLOW) (ANYSCHEMA | NONSCHEMA)
-    | alter_external_table_op
     | ADD attribute_clustering_clause
     | overflow_alter_clause
     | modify_opaque_type_clause
@@ -6225,7 +6225,7 @@ exceptions_clause
     ;
 
 move_table_clause
-    : MOVE ONLINE? segment_attributes_clause? table_compression? index_org_table_clause? (
+    : MOVE ONLINE? deferred_segment_creation? segment_attributes_clause? table_compression? index_org_table_clause? (
         lob_storage_clause
         | varray_col_properties
     )* parallel_clause?
@@ -6774,7 +6774,7 @@ pragma_declaration
         | RESTRICT_REFERENCES '(' (identifier | DEFAULT) (',' identifier)+ ')'
         | DEPRECATE '(' identifier ( ',' CHAR_STRING)? ')'
         | COVERAGE '(' CHAR_STRING ')'
-        | SUPPRESSES_WARNING_6009 ('(' CHAR_STRING ')')?
+        | SUPPRESSES_WARNING_6009 ('(' (CHAR_STRING | id_expression) ')')?
         | UDF
     ) ';'
     ;
@@ -7993,7 +7993,7 @@ model_expression
     ;
 
 model_expression_element
-    : (ANY | expression) (',' (ANY | expression))*
+    : (ANY | expression IS ANY? | expression) (',' (ANY | expression))*
     | single_column_for_loop (',' single_column_for_loop)*
     | multi_column_for_loop
     ;
@@ -8966,6 +8966,7 @@ query_name
 
 grantee_name
     : id_expression identified_by?
+    | (CONNECT | RESOURCE | DBA)
     | (PROCEDURE | FUNCTION | PACKAGE) (schema_name '.')? id_expression identified_by?
     ;
 
@@ -9132,7 +9133,7 @@ respect_or_ignore_nulls
 argument
     : expression (
         PARTITION BY '(' column_name (',' column_name)* ')' (
-            ORDER BY '(' order_by_elements ')'
+            ORDER BY '(' order_by_elements (',' order_by_elements)* ')'
         )?
         | ORDER BY '(' order_by_elements (',' order_by_elements)* ')'
     )
