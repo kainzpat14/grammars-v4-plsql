@@ -1099,7 +1099,7 @@ type_definition
 object_type_def
     : invoker_rights_clause? (object_as_part | object_under_part) sqlj_object_type? (
         '(' object_member_spec (',' object_member_spec)* ')'
-    )? element_spec* modifier_clause*
+    )? (NOT? PERSISTABLE)? element_spec* modifier_clause*
     ;
 
 object_as_part
@@ -4387,7 +4387,7 @@ composite_list_partitions
     ;
 
 composite_hash_partitions
-    : PARTITION BY HASH '(' (',' column_name)+ ')' (
+    : PARTITION BY HASH '(' column_name (',' column_name)* ')' (
         subpartition_by_range
         | subpartition_by_list
         | subpartition_by_hash
@@ -5775,6 +5775,9 @@ alter_mapping_table_op
 
 alter_table_action
     : alter_table_properties
+    | MODIFY table_partitioning_clauses (
+        update_index_clauses | parallel_clause | ONLINE
+    )*
     | COALESCE
     | json_column_storage_clause
     | DROP CLUSTERING
@@ -5878,7 +5881,9 @@ dependent_tables_clause
     ;
 
 dependent_table
-    : tableview_name '(' (PARTITION | SUBPARTITION) partition_name (',' (PARTITION | SUBPARTITION) partition_name)* ')'
+    : tableview_name '(' (PARTITION | SUBPARTITION) partition_name table_partition_description? (
+        ',' (PARTITION | SUBPARTITION) partition_name table_partition_description?
+    )* ')'
     ;
 
 modify_table_partition
@@ -9040,6 +9045,7 @@ argument
         | expression
     ) '=' '>' expression
     | identifier datatype
+    | expression (PARTITION BY expressions_)? (ORDER BY expressions_)?
     | ASTERISK
     ;
 
@@ -9067,7 +9073,19 @@ json_type_modifier_element
     : VALUE
     | ARRAY
     | OBJECT
-    | SCALAR (NUMBER)?
+    | SCALAR (
+        NUMBER
+        | STRING
+        | BINARY
+        | BINARY_DOUBLE
+        | BINARY_FLOAT
+        | DATE
+        | TIMESTAMP (WITH TIME ZONE)?
+        | NULL_
+        | BOOLEAN
+        | INTERVAL YEAR TO MONTH
+        | INTERVAL DAY TO SECOND
+    )?
     | ARRAY '(' (NUMBER (ALLOW | DISALLOW) NULL_ | ASTERISK | SORT) (',' (
         NUMBER (ALLOW | DISALLOW) NULL_
         | ASTERISK
