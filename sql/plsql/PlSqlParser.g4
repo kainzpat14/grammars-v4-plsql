@@ -910,7 +910,7 @@ create_trigger
     ;
 
 trigger_follows_clause
-    : FOLLOWS trigger_name (',' trigger_name)*
+    : (REVERSE CROSSEDITION)? (FOLLOWS | PRECEDES) trigger_name (',' trigger_name)*
     ;
 
 trigger_when_clause
@@ -1243,6 +1243,7 @@ alter_session
             PARALLEL (literal | parameter_name)
         )?
         | SET alter_session_set_clause
+        | enable_or_disable RESUMABLE (TIMEOUT UNSIGNED_INTEGER | NAME CHAR_STRING)*
     )
     ;
 
@@ -5643,8 +5644,21 @@ alter_table_body
     | enable_disable_clauses
     ;
 
+alter_external_table_op
+    : DEFAULT DIRECTORY external_table_directory
+    | LOCATION '(' external_location_spec (',' external_location_spec)* ')'
+    | PROJECT COLUMN (ALL | REFERENCED)
+    | REJECT LIMIT (UNSIGNED_INTEGER | UNLIMITED)
+    | ACCESS PARAMETERS (USING CLOB select_only_statement | '(' CHAR_STRING ')')
+    ;
+
+external_location_spec
+    : (identifier ':')? CHAR_STRING
+    ;
+
 alter_table_action
     : alter_table_properties
+    | alter_external_table_op
     | ADD attribute_clustering_clause
     | overflow_alter_clause
     | modify_opaque_type_clause
@@ -6055,7 +6069,7 @@ drop_column_clause
     | DROP (
         COLUMN column_name
         | '(' column_name (',' column_name)* ')'
-        | '('? PERIOD FOR column_name ')'?
+        | '('? PERIOD_KEYWORD FOR column_name ')'?
     ) (
         CASCADE CONSTRAINTS
         | INVALIDATE
@@ -6239,7 +6253,7 @@ lob_partition_storage
     ;
 
 period_definition
-    : {this.isVersion12()}? PERIOD FOR column_name ('(' start_time_column ',' end_time_column ')')?
+    : {this.isVersion12()}? PERIOD_KEYWORD FOR column_name ('(' start_time_column ',' end_time_column ')')?
     ;
 
 start_time_column
@@ -6621,10 +6635,12 @@ loop_statement
 // Loop Specific Clause
 
 cursor_loop_param
-    : index_name IN REVERSE? lower_bound range_separator = '..' upper_bound
+    : index_name IN REVERSE? lower_bound range_separator = '..' upper_bound (BY expression)?
     | index_name IN (INDICES OF general_element | VALUES OF general_element)
+    | record_name type_spec IN (cursor_name ('(' expressions_? ')')? | '(' select_statement ')')
     | record_name IN (cursor_name ('(' expressions_? ')')? | '(' select_statement ')')
     | record_name IN PAIRS OF '(' (cursor_name | EXECUTE IMMEDIATE expression) ')'
+    | index_name ',' record_name type_spec IN PAIRS OF '(' (cursor_name | EXECUTE IMMEDIATE expression) ')'
     ;
 
 //https://docs.oracle.com/en/database/oracle/oracle-database/21/lnpls/FORALL-statement.html#GUID-C45B8241-F9DF-4C93-8577-C840A25963DB
@@ -7492,7 +7508,7 @@ graph_as_of_clause
     : AS OF (
         SCN expression
         | TIMESTAMP expression
-        | PERIOD FOR column_name (SCN | TIMESTAMP) expression
+        | PERIOD_KEYWORD FOR column_name (SCN | TIMESTAMP) expression
     )
     ;
 
@@ -7922,9 +7938,14 @@ json_object_content
     ;
 
 json_object_entry
-    : (KEY? expression (VALUE | IS)? expression | expression ':' expression | identifier | identifier '.' ASTERISK | ASTERISK) (
-        FORMAT JSON
-    )?
+    : (
+        KEY? expression (VALUE | IS) expression
+        | expression ':' expression
+        | expression BINDVAR
+        | expression
+        | identifier '.' ASTERISK
+        | ASTERISK
+    ) (FORMAT JSON)?
     ;
 
 json_table_clause
@@ -8195,8 +8216,10 @@ other_function
     | EXTRACT '(' regular_id FROM concatenation ')'
     | (FIRST_VALUE | LAST_VALUE) function_argument_analytic respect_or_ignore_nulls? over_clause
     | (LEAD | LAG) function_argument_analytic respect_or_ignore_nulls? over_clause
-    | standard_prediction_function_keyword '(' prediction_arguments ')' over_clause?
-    | mining_function '(' mining_arguments ')' over_clause?
+    | standard_prediction_function_keyword '(' prediction_arguments ')' over_clause? (
+        '.' general_element_part
+    )*
+    | mining_function '(' mining_arguments ')' over_clause? ('.' general_element_part)*
     | (TO_BINARY_DOUBLE | TO_BINARY_FLOAT | TO_NUMBER | TO_TIMESTAMP | TO_TIMESTAMP_TZ) '(' concatenation (
         DEFAULT concatenation ON CONVERSION ERROR
     )? (',' quoted_string (',' quoted_string)?)? ')'
@@ -8227,6 +8250,8 @@ other_function
         xmlserialize_param_ident_part? ((HIDE | SHOW) DEFAULTS)? ')' ('.' general_element_part)?
     | TIME CHAR_STRING
     | VECTOR '(' (expression | ASTERISK) (',' (expression | identifier | ASTERISK))* ')'
+    | VECTOR_EMBEDDING '(' expression USING expression (',' expression)* (AS identifier)? ')'
+    | VECTOR_SERIALIZE '(' expression (RETURNING type_spec)? ')'
     | TIME_BUCKET '(' expression ',' expression ',' expression (
         ',' time_bucket_start_clause
     )? ')'
@@ -9304,6 +9329,8 @@ non_reserved_keywords_in_23ai
     | VECTOR
     | VECTOR_CHUNKS
     | VECTOR_DIMS
+    | VECTOR_EMBEDDING
+    | VECTOR_SERIALIZE
     | WINDOW
     ;
 
