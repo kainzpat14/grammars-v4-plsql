@@ -756,7 +756,7 @@ procedure_spec
     ;
 
 function_spec
-    : FUNCTION identifier ('(' parameter ( ',' parameter)* ')')? RETURN type_spec (
+    : FUNCTION identifier ('(' parameter ( ',' parameter)* ')')? RETURN type_spec invoker_rights_clause? (
         DETERMINISTIC
         | PIPELINED
         | parallel_enable_clause
@@ -968,10 +968,10 @@ compound_trigger_block
     ;
 
 timing_point_section
-    : EDITIONABLE? bk = BEFORE STATEMENT IS tps_block BEFORE STATEMENT ';'
-    | EDITIONABLE? bk = BEFORE EACH ROW IS tps_block BEFORE EACH ROW ';'
-    | EDITIONABLE? ak = AFTER STATEMENT IS tps_block AFTER STATEMENT ';'
-    | EDITIONABLE? ak = AFTER EACH ROW IS tps_block AFTER EACH ROW ';'
+    : EDITIONABLE? bk = BEFORE STATEMENT trigger_when_clause? IS tps_block BEFORE STATEMENT ';'
+    | EDITIONABLE? bk = BEFORE EACH ROW trigger_when_clause? IS tps_block BEFORE EACH ROW ';'
+    | EDITIONABLE? ak = AFTER STATEMENT trigger_when_clause? IS tps_block AFTER STATEMENT ';'
+    | EDITIONABLE? ak = AFTER EACH ROW trigger_when_clause? IS tps_block AFTER EACH ROW ';'
     ;
 
 non_dml_event
@@ -1245,7 +1245,7 @@ type_function_spec
 constructor_spec
     : FINAL? INSTANTIABLE? CONSTRUCTOR FUNCTION type_spec (
         '(' (SELF IN OUT type_spec ',')? (type_elements_parameter (',' type_elements_parameter)*)? ')'
-    )? RETURN SELF AS RESULT ((IS | AS) call_spec)?
+    )? RETURN SELF AS RESULT ((IS | AS) call_spec)? ';'?
     ;
 
 map_order_function_spec
@@ -3531,7 +3531,7 @@ create_operator
     ;
 
 binding_clause
-    : LEFT_PAREN (datatype | (schema_name '.')? id_expression) (COMMA (datatype | (schema_name '.')? id_expression))* RIGHT_PAREN RETURN LEFT_PAREN? (datatype | (schema_name '.')? id_expression) RIGHT_PAREN? implementation_clause? using_function_clause
+    : LEFT_PAREN (datatype | (schema_name '.')? id_expression) (COMMA (datatype | (schema_name '.')? id_expression))* RIGHT_PAREN RETURN LEFT_PAREN? (datatype | (schema_name '.')? id_expression) RIGHT_PAREN? (WITH COLUMN CONTEXT)? implementation_clause? using_function_clause
     ;
 
 add_binding_clause
@@ -6321,7 +6321,7 @@ drop_column_clause
         COLUMN column_name
         | '(' column_name (',' column_name)* ')'
         | '('? PERIOD_KEYWORD FOR column_name ')'?
-    ) (
+    ) (ONLINE)? (
         CASCADE CONSTRAINTS
         | INVALIDATE
     )* (CHECKPOINT UNSIGNED_INTEGER)?
@@ -6470,7 +6470,7 @@ lob_retention_clause
     ;
 
 encryption_spec
-    : (USING CHAR_STRING)? (IDENTIFIED BY id_expression)? CHAR_STRING? (NO? SALT)?
+    : (USING CHAR_STRING)? (IDENTIFIED BY (id_expression | CHAR_STRING))? CHAR_STRING? (NO? SALT)?
     | CHAR_STRING (NO? SALT)?
     ;
 
@@ -6578,7 +6578,7 @@ identity_options
 
 virtual_column_definition
     : column_name (datatype (COLLATE column_collation_name)?)? (VISIBLE | INVISIBLE)? virtual_column_expression? (VIRTUAL | MATERIALIZED)?
-        evaluation_edition_clause? (UNUSABLE BEFORE (CURRENT EDITION | EDITION edition_name))? (
+        (VISIBLE | INVISIBLE)? evaluation_edition_clause? (UNUSABLE BEFORE (CURRENT EDITION | EDITION edition_name))? (
         UNUSABLE BEGINNING WITH ((CURRENT | NULL_) EDITION | EDITION edition_name)
     )? inline_constraint* by_user_for_statistics_clause?
     ;
@@ -6704,7 +6704,7 @@ c_spec
     : (LANGUAGE C_LETTER | EXTERNAL) (
         NAME id_expression LIBRARY identifier
         | LIBRARY identifier (NAME id_expression)?
-    ) c_agent_in_clause? (WITH CONTEXT)? c_parameters_clause?
+    ) c_agent_in_clause? (WITH CONTEXT)? c_parameters_clause? c_agent_in_clause?
     ;
 
 c_agent_in_clause
@@ -7453,8 +7453,13 @@ model_iterate_clause
     : ITERATE '(' expression ')' until_part?
     ;
 
+until_condition
+    : condition
+    | '(' condition ')'
+    ;
+
 until_part
-    : UNTIL '(' condition ')'
+    : UNTIL (condition | '(' condition ')')
     ;
 
 order_by_clause
@@ -7513,6 +7518,7 @@ update_set_clause
 column_based_update_set_clause
     : column_name '=' expression
     | paren_column_list '=' subquery
+    | paren_column_list '=' '(' expression (',' expression)* ')'
     ;
 
 delete_statement
@@ -8797,7 +8803,7 @@ xml_namespaces_clause
 xml_table_column
     : xml_column_name (
         FOR ORDINALITY
-        | type_spec (SEQUENCE)? (BY REF)? (REFERENCE | VALUE)? (PATH concatenation)? xml_general_default_part?
+        | type_spec ('(' SEQUENCE ')')? (BY REF)? (REFERENCE | VALUE)? (PATH concatenation)? xml_general_default_part?
     )
     ;
 
@@ -9196,7 +9202,8 @@ datatype
 // Oracle 21c+ native JSON type modifier.
 // https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/Data-Types.html
 json_type_modifier
-    : '(' json_type_modifier_element (',' json_type_modifier_element)* ')'
+    : '(' OBJECT ',' LIMIT UNSIGNED_INTEGER ')'
+    | '(' json_type_modifier_element (',' json_type_modifier_element)* ')'
     ;
 
 json_type_modifier_element
