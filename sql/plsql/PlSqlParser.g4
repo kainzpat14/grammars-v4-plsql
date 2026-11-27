@@ -1520,7 +1520,7 @@ analytic_primary
     ;
 
 analytic_function
-    : (identifier | RANK | DENSE_RANK | AVERAGE_RANK) '(' (analytic_expression (',' analytic_expression)*)? ')' analytic_function_suffix*
+    : (identifier | RANK | DENSE_RANK | AVERAGE_RANK) '(' (analytic_expression (',' analytic_expression)*)? ')' analytic_function_suffix* analytic_over_clause?
     | numeric_function analytic_over_clause
     | within_or_over_clause_keyword function_argument analytic_over_clause
     | (LEAD | LAG | LEAD_DIFF | LAG_DIFF | LEAD_DIFF_PERCENT) function_argument_analytic analytic_over_clause
@@ -6733,7 +6733,7 @@ on_delete_clause
 // Anonymous PL/SQL code block
 
 anonymous_block
-    : label_declaration? (DECLARE seq_of_declare_specs?)? BEGIN seq_of_statements (EXCEPTION exception_handler+)? END
+    : label_declaration* (DECLARE seq_of_declare_specs?)? BEGIN seq_of_statements (EXCEPTION exception_handler+)? END
     ;
 
 // Common DDL Clauses
@@ -7833,6 +7833,7 @@ row_pattern_primary
     | DOLLAR_SIGN
     | identifier
     | '(' row_pattern_expression ')'
+    | PERMUTE '(' row_pattern_expression (',' row_pattern_expression)* ')'
     | '{' MINUS_SIGN row_pattern_expression MINUS_SIGN '}'
     ;
 
@@ -8453,7 +8454,8 @@ json_constructor
     ;
 
 json_constructor_entry
-    : KEY? CHAR_STRING (IS | ':' | BINDVAR) json_constructor_value json_constructor_tags?
+    : KEY? CHAR_STRING BINDVAR json_constructor_tags?
+    | KEY? CHAR_STRING (IS | ':') json_constructor_value json_constructor_tags?
     | UNNEST '(' subquery ')'
     | expression AS FLEX COLUMN
     ;
@@ -9255,13 +9257,12 @@ argument
     )
     | (identifier '=' '>')? (FINAL | RUNNING)? expression
     | (DISTINCT | ALL | UNIQUE) (FINAL | RUNNING)? expression
-    | (
-        FOR index_name IN lower_bound range_separator = '..' upper_bound (
-            INDEX expression
-            | SEQUENCE '=' '>' expression
-        )?
-        | expression
-    ) '=' '>' expression
+    | FOR index_name IN lower_bound range_separator = '..' upper_bound (
+        INDEX expression '=' '>' expression
+        | SEQUENCE '=' '>' expression
+        | '=' '>' expression
+    )?
+    | expression '=' '>' expression
     | identifier datatype
     | expression DEFAULT expression ON CONVERSION ERROR
     | ASTERISK
