@@ -714,7 +714,9 @@ alter_package
     ;
 
 create_package
-    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PACKAGE (IF NOT EXISTS)? (schema_object_name '.')? package_name invoker_rights_clause? (
+    : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PACKAGE (IF NOT EXISTS)? (schema_object_name '.')? package_name (
+        SHARING '=' (METADATA | NONE)
+    )? invoker_rights_clause? (
         IS
         | AS
     ) package_obj_spec* END package_name?
@@ -827,7 +829,7 @@ procedure_body
 create_procedure_body
     : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PROCEDURE (IF NOT EXISTS)? procedure_name (
         '(' parameter (',' parameter)* ')'
-    )? invoker_rights_clause? (PARALLEL_ENABLE | DETERMINISTIC)* (IS | AS) (
+    )? (SHARING '=' (METADATA | NONE))? invoker_rights_clause? (PARALLEL_ENABLE | DETERMINISTIC)* (IS | AS) (
         DECLARE? seq_of_declare_specs? body
         | call_spec
         | EXTERNAL
@@ -902,7 +904,8 @@ drop_trigger
 
 alter_trigger
     : ALTER TRIGGER (IF EXISTS)? alter_trigger_name = trigger_name (
-        (ENABLE | DISABLE)
+        (EDITIONABLE | NONEDITIONABLE)
+        | (ENABLE | DISABLE)
         | RENAME TO rename_trigger_name = trigger_name
         | COMPILE DEBUG? compiler_parameters_clause* (REUSE SETTINGS)?
     )
@@ -910,6 +913,8 @@ alter_trigger
 
 create_trigger
     : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? TRIGGER (IF NOT EXISTS)? trigger_name (
+        SHARING '=' (METADATA | NONE)
+    )? (
         simple_dml_trigger
         | compound_dml_trigger
         | non_dml_trigger
@@ -917,7 +922,7 @@ create_trigger
     ;
 
 trigger_follows_clause
-    : (REVERSE CROSSEDITION)? ((FOLLOWS | PRECEDES) trigger_name (',' trigger_name)*)?
+    : ((REVERSE | FORWARD) CROSSEDITION)? ((FOLLOWS | PRECEDES) trigger_name (',' trigger_name)*)?
     ;
 
 trigger_when_clause
@@ -1087,7 +1092,7 @@ create_type_body
 // Create Type Specific Clauses
 
 type_definition
-    : type_name (OID CHAR_STRING)? FORCE? object_type_def?
+    : type_name (SHARING '=' (METADATA | NONE))? (OID CHAR_STRING)? FORCE? object_type_def?
     ;
 
 object_type_def
@@ -2058,7 +2063,7 @@ modify_index_partition
     : MODIFY PARTITION partition_name (
         modify_index_partitions_ops+
         | PARAMETERS '(' odci_parameters ')'
-        | COALESCE parallel_clause?
+        | COALESCE (parallel_clause | CLEANUP)?
         | CLEANUP (ONLY)?
         | UPDATE BLOCK REFERENCES
         | UNUSABLE ((DEFERRED | IMMEDIATE) INVALIDATION)? ONLINE?
@@ -7413,7 +7418,7 @@ multi_table_insert
     ;
 
 multi_table_element
-    : insert_into_clause values_clause? error_logging_clause?
+    : insert_into_clause (values_clause | update_set_clause)? error_logging_clause?
     ;
 
 conditional_insert_clause
@@ -8080,7 +8085,7 @@ json_function
             json_value_on_mismatch_clause*
     )? ')'
     | JSON_EXISTS '(' expression (FORMAT JSON)? ',' CHAR_STRING json_type_check_clause? json_exists_on_error_clause?
-        json_exists_on_empty_clause? ')'
+        json_exists_on_empty_clause? xml_passing_clause? ')'
     | JSON_MERGEPATCH '(' expression ',' expression json_return_clause? PRETTY? ASCII? TRUNCATE? json_on_error_clause? ')'
     | JSON_SCALAR '(' expression (SQL | JSON)? (NULL_ ON NULL_)? json_scalar_error_clause? (
         EMPTY_ STRING ON NULL_
@@ -8122,7 +8127,7 @@ json_object_entry
     ;
 
 json_table_clause
-    : JSON_TABLE '(' expression (FORMAT JSON)? (',' CHAR_STRING)? ((ERROR | NULL_) ON ERROR)? (
+    : JSON_TABLE '(' expression (FORMAT JSON)? ((ALLOW | DISALLOW) SCALARS)? (',' CHAR_STRING)? ((ERROR | NULL_) ON ERROR)? (
         (EMPTY_ | NULL_) ON EMPTY_
     )? json_column_clause? ')'
     ;
