@@ -67,6 +67,12 @@ public abstract class PlSqlParserBase : Parser
         return prev.Line < token.Line;
     }
 
+    /** Newline-scoped script separation; delegates to the portable line check. */
+    public bool isNewlineSeparator()
+    {
+        return isLineStart();
+    }
+
     public bool isVersion10() => _isVersion10;
 
     public bool isVersion11() => _isVersion11;
@@ -86,6 +92,11 @@ public abstract class PlSqlParserBase : Parser
             default:
                 return false;
         }
+    }
+
+    public bool isNotMleStatementStart()
+    {
+        return !isMleStatementStart();
     }
 
     public bool isVersion12() => _isVersion12;

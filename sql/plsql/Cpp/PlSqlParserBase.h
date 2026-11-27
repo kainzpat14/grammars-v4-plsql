@@ -30,6 +30,8 @@ class PlSqlParserBase : public antlr4::Parser
 
     // True when the current token is the first significant token on its line.
     bool isLineStart();
+    bool isNewlineSeparator();
+    bool isNotMleStatementStart();
 
     bool isMleStatementStart()
     {

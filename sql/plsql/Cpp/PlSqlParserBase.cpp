@@ -33,6 +33,14 @@ bool PlSqlParserBase::isLineStart() {
     return prev->getLine() < token->getLine();
 }
 
+bool PlSqlParserBase::isNewlineSeparator() {
+    return isLineStart();
+}
+
+bool PlSqlParserBase::isNotMleStatementStart() {
+    return !isMleStatementStart();
+}
+
 bool PlSqlParserBase::IsNotNumericFunction() {
     auto* stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
     auto* lt1 = stream->LT(1);

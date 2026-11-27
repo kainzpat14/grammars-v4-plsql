@@ -73,6 +73,10 @@ func (p *PlSqlParserBase) isLineStart() bool {
     return prev.GetLine() < token.GetLine()
 }
 
+func (p *PlSqlParserBase) isNewlineSeparator() bool {
+    return p.isLineStart()
+}
+
 func (p *PlSqlParserBase) isMleStatementStart() bool {
     tok := p.GetTokenStream().LT(1)
     if tok == nil || tok.GetTokenType() == antlr.TokenEOF {
@@ -88,6 +92,10 @@ func (p *PlSqlParserBase) isMleStatementStart() bool {
         return true
     }
     return false
+}
+
+func (p *PlSqlParserBase) isNotMleStatementStart() bool {
+    return !p.isMleStatementStart()
 }
 
 func (p *PlSqlParserBase) isVersion12() bool {

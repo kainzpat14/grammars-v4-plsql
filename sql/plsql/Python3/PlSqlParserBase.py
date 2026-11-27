@@ -56,6 +56,9 @@ class PlSqlParserBase(Parser):
 
         return prev.line < token.line
 
+    def isNewlineSeparator(self):
+        return self.isLineStart()
+
     def isVersion10(self):
         return self._isVersion10
 
@@ -69,6 +72,9 @@ class PlSqlParserBase(Parser):
         if token.column != 0:
             return False
         return (token.text or "").upper() in {"CREATE", "ALTER", "DROP", "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "WITH", "BEGIN", "DECLARE", "CALL", "COMMENT", "GRANT", "REVOKE", "TRUNCATE", "EXPLAIN", "LOCK"}
+
+    def isNotMleStatementStart(self):
+        return not self.isMleStatementStart()
 
     def isVersion12(self):
         return self._isVersion12

@@ -63,6 +63,11 @@ export default abstract class PlSqlParserBase extends Parser {
     return prev.line < token.line;
   }
 
+  /** Newline-scoped script separation; delegates to the portable line check. */
+  isNewlineSeparator(): boolean {
+    return this.isLineStart();
+  }
+
   isVersion10(): boolean {
     return this._isVersion10;
   }
@@ -76,6 +81,10 @@ export default abstract class PlSqlParserBase extends Parser {
     if (token == null || token.type === Token.EOF) return true;
     if (token.column !== 0) return false;
     return ["CREATE", "ALTER", "DROP", "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "WITH", "BEGIN", "DECLARE", "CALL", "COMMENT", "GRANT", "REVOKE", "TRUNCATE", "EXPLAIN", "LOCK"].includes((token.text ?? "").toUpperCase());
+  }
+
+  isNotMleStatementStart(): boolean {
+    return !this.isMleStatementStart();
   }
 
   isVersion12(): boolean {

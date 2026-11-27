@@ -77,6 +77,24 @@ plsql_unit
     | create_type_body
     ;
 
+procedure_properties
+    : procedure_option_clause+ (
+        procedure_parallel_deterministic procedure_option_clause*
+    )?
+    | procedure_parallel_deterministic procedure_option_clause*
+    ;
+
+procedure_option_clause
+    : invoker_rights_clause
+    | default_collation_clause
+    | accessible_by_clause
+    ;
+
+procedure_parallel_deterministic
+    : PARALLEL_ENABLE procedure_option_clause* DETERMINISTIC? procedure_option_clause*
+    | DETERMINISTIC procedure_option_clause* PARALLEL_ENABLE? procedure_option_clause*
+    ;
+
 // SQL/DDL statements. A trailing terminator is optional (the last unit in a
 // script may omit it); when present it is matched by the `terminator` rule,
 // which accepts SEMICOLON, SOLIDUS, or both.
@@ -837,31 +855,17 @@ function_body
     ;
 
 procedure_body
-locals [boolean hasInvoker = false, boolean hasDefaultCollation = false,
-        boolean hasAccessible = false, boolean hasParallel = false,
-        boolean hasDeterministic = false]
-    : PROCEDURE identifier ('(' parameter (',' parameter)* ')')? (
-        {!$hasInvoker}? invoker_rights_clause {$hasInvoker = true;}
-        | {!$hasDefaultCollation}? default_collation_clause {$hasDefaultCollation = true;}
-        | {!$hasAccessible}? accessible_by_clause {$hasAccessible = true;}
-        | {!$hasParallel}? PARALLEL_ENABLE {$hasParallel = true;}
-        | {!$hasDeterministic}? DETERMINISTIC {$hasDeterministic = true;}
-    )* (IS | AS) (DECLARE? seq_of_declare_specs? body | call_spec | EXTERNAL) ';'
+    : PROCEDURE identifier ('(' parameter (',' parameter)* ')')? procedure_properties? (IS | AS) (
+        DECLARE? seq_of_declare_specs? body
+        | call_spec
+        | EXTERNAL
+    ) ';'
     ;
 
 create_procedure_body
-locals [boolean hasInvoker = false, boolean hasDefaultCollation = false,
-        boolean hasAccessible = false, boolean hasParallel = false,
-        boolean hasDeterministic = false]
     : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PROCEDURE (IF NOT EXISTS)? procedure_name (
         '(' parameter (',' parameter)* ')'
-    )? (SHARING '=' (METADATA | NONE))? (
-        {!$hasInvoker}? invoker_rights_clause {$hasInvoker = true;}
-        | {!$hasDefaultCollation}? default_collation_clause {$hasDefaultCollation = true;}
-        | {!$hasAccessible}? accessible_by_clause {$hasAccessible = true;}
-        | {!$hasParallel}? PARALLEL_ENABLE {$hasParallel = true;}
-        | {!$hasDeterministic}? DETERMINISTIC {$hasDeterministic = true;}
-    )* (IS | AS) (
+    )? (SHARING '=' (METADATA | NONE))? procedure_properties? (IS | AS) (
         DECLARE? seq_of_declare_specs? body
         | call_spec
         | EXTERNAL
@@ -3760,11 +3764,11 @@ create_mle_module
 // JavaScript source is an embedded language; consume its raw tokens to the end
 // of the script unit (the driver requires the enclosing statement to reach EOF).
 mle_module_source
-    : ({!this.isMleStatementStart()}? ~EOF)*
+    : ({this.isNotMleStatementStart()}? ~EOF)*
     ;
 
 java_source_body
-    : ({!this.isMleStatementStart()}? ~EOF)*
+    : ({this.isNotMleStatementStart()}? ~EOF)*
     ;
 
 alter_mle_module
