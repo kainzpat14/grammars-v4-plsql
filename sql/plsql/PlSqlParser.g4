@@ -214,6 +214,7 @@ create_cluster
     | associate_statistics
     | audit_traditional
     | comment_on_column
+    | comment_on_edition
     | comment_on_materialized
     | comment_on_table
     | data_manipulation_language_statements
@@ -581,7 +582,9 @@ parallel_enable_clause
     ;
 
 partition_by_clause
-    : '(' PARTITION expression BY (ANY | (HASH | RANGE | LIST) paren_column_list) streaming_clause? ')'
+    : '(' PARTITION expression BY (ANY | (HASH | RANGE | LIST) paren_column_list) (
+        ORDER BY '(' column_name (',' column_name)* ')'
+    )? streaming_clause? ')'
     ;
 
 result_cache_clause
@@ -715,6 +718,8 @@ create_package
 
 create_package_body
     : CREATE (OR REPLACE)? (EDITIONABLE | NONEDITIONABLE)? PACKAGE BODY (IF NOT EXISTS)? (schema_object_name '.')? package_name (
+        SHARING '=' (METADATA | NONE)
+    )? (
         IS
         | AS
     ) package_obj_body*? (BEGIN seq_of_statements (EXCEPTION exception_handler+)?)? END package_name?
@@ -1271,6 +1276,7 @@ sequence_spec
     | NOORDER
     | KEEP
     | NOKEEP
+    | RESTART (START WITH UNSIGNED_INTEGER)?
     | SCALE (EXTEND | NOEXTEND)?
     | NOSCALE
     | SHARD (EXTEND | NOEXTEND)?
@@ -1827,13 +1833,15 @@ local_domain_index_clause
     ;
 
 xmlindex_clause
-    : (XDB '.')? XMLINDEX local_xmlindex_clause? parallel_clause? //TODO xmlindex_parameters_clause?
+    : (XDB '.')? XMLINDEX local_xmlindex_clause? parallel_clause? (
+        PARAMETERS '(' CHAR_STRING ')'
+    )?
     ;
 
 local_xmlindex_clause
     : LOCAL (
-        '(' PARTITION partition_name (
-            ',' PARTITION partition_name //TODO xmlindex_parameters_clause?
+        '(' PARTITION partition_name (PARAMETERS '(' CHAR_STRING ')')? (
+            ',' PARTITION partition_name (PARAMETERS '(' CHAR_STRING ')')?
         )* ')'
     )?
     ;
@@ -1923,7 +1931,8 @@ alter_index
 
 alter_index_ops_set1
     : (
-        deallocate_unused_clause
+        INDEXING (ON | OFF | PARTIAL)
+        | deallocate_unused_clause
         | allocate_extent_clause
         | shrink_clause
         | parallel_clause
@@ -2025,7 +2034,7 @@ modify_index_partition
     : MODIFY PARTITION partition_name (
         modify_index_partitions_ops+
         | PARAMETERS '(' odci_parameters ')'
-        | COALESCE
+        | COALESCE parallel_clause?
         | UPDATE BLOCK REFERENCES
         | UNUSABLE
     )
@@ -3022,7 +3031,7 @@ constraint_state
         | (ENABLE | DISABLE)
         | (VALIDATE | NOVALIDATE)
         | (PRECHECK | NOPRECHECK)
-        | using_index_clause
+        | using_index_clause exceptions_clause?
     )+
     ;
 
@@ -3258,7 +3267,8 @@ parallel_instances_clause
 
 alter_materialized_view
     : ALTER MATERIALIZED VIEW (IF EXISTS)? tableview_name (
-        physical_attributes_clause
+        alter_table_partitioning
+        | physical_attributes_clause
         | modify_mv_column_clause
         | table_compression
         | lob_storage_clause (',' lob_storage_clause)*
@@ -3314,7 +3324,8 @@ modify_mv_column_clause
 
 alter_materialized_view_log
     : ALTER MATERIALIZED VIEW LOG (IF EXISTS)? FORCE? ON tableview_name (
-        physical_attributes_clause
+        alter_table_partitioning
+        | physical_attributes_clause
         | add_mv_log_column_clause
         //TODO | alter_table_partitioning
         | parallel_clause
@@ -3842,6 +3853,15 @@ vector_index_parameter
     : identifier (identifier | numeric | CHAR_STRING)?
     ;
 
+merge_partition_selector
+    : partition_name (TO partition_name)?
+    | FOR '('? partition_key_value (',' partition_key_value)* ')'?
+    ;
+
+comment_on_edition
+    : COMMENT ON EDITION id_expression IS quoted_string
+    ;
+
 // --- Oracle 23ai domain objects -------------------------------------------------
 create_domain
     : CREATE USECASE? FLEXIBLE? DOMAIN (IF NOT EXISTS)? domain_name (
@@ -4082,7 +4102,7 @@ immutable_table_clauses
     ;
 
 immutable_table_no_drop_clause
-    : NO DROP (UNTIL numeric DAYS IDLE)?
+    : NO DROP (UNTIL numeric DAYS IDLE)? (WITH ROW VERSION identifier?)?
     ;
 
 immutable_table_no_delete_clause
@@ -4295,7 +4315,7 @@ reference_partition_desc
 system_partitioning
     : PARTITION BY SYSTEM (
         PARTITIONS UNSIGNED_INTEGER
-        | reference_partition_desc (',' reference_partition_desc)*
+        | '('? reference_partition_desc (',' reference_partition_desc)* ')'?
     )?
     ;
 
@@ -5673,6 +5693,7 @@ add_table_partition
         range_partition_desc
         | list_partition_desc
         | PARTITION partition_name? (TABLESPACE tablespace)? key_compression? UNUSABLE?
+        | PARTITION partition_name (',' PARTITION partition_name)+ (BEFORE PARTITION partition_name)?
         | OVERFLOW_ (
             TABLESPACE tablespace
             | '(' partitioning_storage_clause (',' partitioning_storage_clause)* ')'
@@ -5690,9 +5711,9 @@ drop_table_partition
 merge_table_partition
     : MERGE (
         PARTITION partition_name AND partition_name
-        | PARTITIONS partition_name (',' partition_name)+
+        | PARTITIONS merge_partition_selector (',' merge_partition_selector)*
         | SUBPARTITION partition_name AND partition_name
-        | SUBPARTITIONS partition_name (',' partition_name)+
+        | SUBPARTITIONS merge_partition_selector (',' merge_partition_selector)*
     ) INTO (PARTITION | SUBPARTITION) partition_name (
         update_index_clauses
         | allow_or_disallow CLUSTERING
@@ -5858,6 +5879,7 @@ alter_table_properties_1
         | deallocate_unused_clause
         | (CACHE | NOCACHE)
         | result_cache_clause
+        | TEXT '(' column_name (',' column_name)* ')'
         | upgrade_table_clause
         | records_per_block_clause
         | parallel_clause
@@ -6055,6 +6077,7 @@ modify_col_properties
         | identity_clause
         | DROP IDENTITY
         | DROP DOMAIN (PRESERVE CONSTRAINTS)?
+        | RESERVABLE
     )? (ENCRYPT encryption_spec | DECRYPT)? inline_constraint* lob_storage_clause? annotations_clause?
     //TODO alter_xmlschema_clause
     ;
@@ -6225,6 +6248,7 @@ column_definition
     : DOMAIN domain_name '(' column_name (',' column_name)* ')' (
         USING '(' column_name (',' column_name)* ')'
     )?
+    | REF type_name (SCOPE IS tableview_name)? (WITH ROWID)?
     | column_name ((datatype | type_name) (COLLATE column_collation_name)? (DOMAIN domain_name)?)? SORT? (
         VISIBLE
         | INVISIBLE
@@ -6628,7 +6652,7 @@ return_statement
     ;
 
 call_statement
-    : CALL? routine_name function_argument? ('.' routine_name function_argument?)* (
+    : CALL? (routine_name | bind_variable) function_argument? ('.' routine_name function_argument?)* (
         INTO bind_variable
     )?
     ;
@@ -7143,6 +7167,9 @@ fetch_clause
     : FETCH APPROXIMATE? (FIRST | NEXT) (expression PERCENT_KEYWORD?)? (ROW | ROWS) (ONLY | WITH TIES) (
         WITH TARGET ACCURACY expression PERCENT_KEYWORD?
     )?
+    | FETCH (FIRST | NEXT) expression PARTITIONS BY column_name (
+        ',' expression PARTITIONS BY column_name
+    )*
     ;
 
 for_update_clause
@@ -7606,7 +7633,7 @@ multiset_expression
 relational_expression
     : relational_expression relational_operator relational_expression
     | relational_expression NOT? IN in_elements
-    | compound_expression IS NOT? JSON json_type_modifier?
+    | compound_expression IS NOT? JSON json_type_modifier? ((ALLOW | DISALLOW) SCALARS)?
     | compound_expression IS NOT? (TRUE | FALSE | UNKNOWN)
     | compound_expression
     ;
@@ -7879,7 +7906,7 @@ json_object_content
     ;
 
 json_object_entry
-    : (KEY? expression (VALUE | IS)? expression | expression ':' expression | identifier) (
+    : (KEY? expression (VALUE | IS)? expression | expression ':' expression | identifier | tableview_name '.' ASTERISK | ASTERISK) (
         FORMAT JSON
     )?
     ;
@@ -8083,7 +8110,7 @@ json_query_on_empty_clause
     ;
 
 json_value_return_clause
-    : RETURNING json_value_return_type? ASCII?
+    : RETURNING json_value_return_type? ASCII? json_type_check_clause?
     ;
 
 json_value_return_type
@@ -8289,7 +8316,9 @@ window_specification
     ;
 
 windowing_clause
-    : windowing_type (BETWEEN windowing_elements AND windowing_elements | windowing_elements)
+    : windowing_type (BETWEEN windowing_elements AND windowing_elements | windowing_elements) (
+        EXCLUDE (CURRENT ROW | GROUP | TIES | NO OTHERS)
+    )?
     ;
 
 windowing_type
@@ -9190,6 +9219,7 @@ non_reserved_keywords_in_23ai
     | MIXED
     | NEIGHBOR
     | OPTIONS
+    | OTHERS
     | PROPERTIES
     | PURE
     | TARGET
@@ -9227,6 +9257,7 @@ non_reserved_keywords_in_23ai
     | PRECHECK
     | NOPRECHECK
     | RELATIVE
+    | RESERVABLE
     | REMOVE_SET
     | SCALAR
     | SCALARS
@@ -11388,3 +11419,4 @@ non_reserved_keywords_pre12c
     | YES
     | ZONE
     ;
+
