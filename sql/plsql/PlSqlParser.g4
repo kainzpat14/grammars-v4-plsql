@@ -171,6 +171,7 @@ create_cluster
     | drop_context
     | drop_database
     | drop_database_link
+    | drop_dimension
     | drop_directory
     | drop_diskgroup
     | drop_duality_view
@@ -2650,7 +2651,7 @@ sql_statement_shortcut
     ;
 
 drop_index
-    : DROP INDEX index_name (IF EXISTS)?
+    : DROP INDEX index_name (IF EXISTS)? FORCE?
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/DISASSOCIATE-STATISTICS.html
@@ -3274,6 +3275,7 @@ alter_materialized_view
         | deallocate_unused_clause
         | shrink_clause
         | annotations_clause
+        | EVALUATE USING CURRENT EDITION
         | (cache_or_nocache)
     )? alter_iot_clauses? (USING INDEX physical_attributes_clause)? alter_mv_option1? (
         enable_or_disable QUERY REWRITE unusable_editions_clause?
@@ -3347,7 +3349,7 @@ create_materialized_view_log
             | logging_clause
             | (CACHE | NOCACHE)
         )+
-    )? parallel_clause? (SHARING '=' (METADATA | NONE))? (
+    )? parallel_clause? mv_log_purge_clause? (SHARING '=' (METADATA | NONE))? (
         PARTITION BY (RANGE | LIST | HASH) '(' column_name (',' column_name)* ')' (
             PARTITION partition_name range_values_clause?
         )?
@@ -3902,6 +3904,10 @@ drop_domain
     : DROP USECASE? DOMAIN (IF EXISTS)? domain_name (FORCE PRESERVE?)?
     ;
 
+drop_dimension
+    : DROP DIMENSION (IF EXISTS)? (schema_name '.')? id_expression
+    ;
+
 create_cluster
     : CREATE CLUSTER (IF NOT EXISTS)? cluster_name '(' column_name datatype SORT? (',' column_name datatype SORT?)* ')' (
         physical_attributes_clause
@@ -4401,6 +4407,14 @@ partitioning_storage_clause
         | inmemory_table_clause
         | lob_partitioning_storage
         | VARRAY varray_item STORE AS (BASICFILE | SECUREFILE)? LOB lob_segname
+        | read_only_clause
+        | indexing_clause
+        | deferred_segment_creation
+        | PCTFREE UNSIGNED_INTEGER
+        | PCTUSED UNSIGNED_INTEGER
+        | INITRANS UNSIGNED_INTEGER
+        | MAXTRANS UNSIGNED_INTEGER
+        | logging_clause
     )+
     ;
 
@@ -5842,7 +5856,7 @@ alter_table_properties_1
         | allocate_extent_clause
         | deallocate_unused_clause
         | (CACHE | NOCACHE)
-        | RESULT_CACHE '(' MODE (DEFAULT | FORCE) ')'
+        | result_cache_clause
         | upgrade_table_clause
         | records_per_block_clause
         | parallel_clause
@@ -5966,6 +5980,7 @@ key_compression
     : NOCOMPRESS
     | COMPRESS ADVANCED (LOW | HIGH)?
     | COMPRESS UNSIGNED_INTEGER
+    | COMPRESS
     ;
 
 index_org_overflow_clause
@@ -7590,6 +7605,7 @@ relational_expression
     : relational_expression relational_operator relational_expression
     | relational_expression NOT? IN in_elements
     | compound_expression IS NOT? JSON json_type_modifier?
+    | compound_expression IS NOT? (TRUE | FALSE | UNKNOWN)
     | compound_expression
     ;
 
@@ -8166,6 +8182,7 @@ other_function
     | XMLSERIALIZE '(' (DOCUMENT | CONTENT) concatenation (AS type_spec)? xmlserialize_param_enconding_part? xmlserialize_param_version_part?
         xmlserialize_param_ident_part? ((HIDE | SHOW) DEFAULTS)? ')' ('.' general_element_part)?
     | TIME CHAR_STRING
+    | VECTOR '(' (expression | ASTERISK) (',' (expression | identifier | ASTERISK))* ')'
     | TIME_BUCKET '(' expression ',' expression ',' expression (
         ',' time_bucket_start_clause
     )? ')'
@@ -8195,6 +8212,10 @@ prediction_item
         | ASC
         | DESC
     )
+    | ANOMALY
+    | ABS
+    | ASC
+    | DESC
     ;
 
 prediction_cost_clause
@@ -8697,6 +8718,7 @@ respect_or_ignore_nulls
 
 argument
     : (identifier '=' '>')? expression
+    | (DISTINCT | ALL) expression
     ;
 
 type_spec
