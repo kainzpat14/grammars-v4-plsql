@@ -9926,6 +9926,7 @@ non_reserved_keywords_in_12c
     | COLLATION
     | COMMON
     | COMMON_DATA
+    | COMPATIBLE
     | COMPONENT
     | COMPONENTS
     | CONDITION
