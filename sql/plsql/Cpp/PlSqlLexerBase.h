@@ -9,6 +9,10 @@ private:
   bool _atSqlPlusCommandBoundary = true;
   int _pendingSetLine = -1;
   int _sqlPlusCommandLine = -1;
+  bool _plsqlBuffer = false;
+  int _createHeader = 0;
+  int _labelState = 0;
+  bool _keepCommandBoundary = false;
 
   static bool IEquals(const std::string &text, const char *word)
   {
@@ -54,6 +58,7 @@ public:
   {
     auto token = antlr4::Lexer::nextToken();
     if (token->getChannel() == antlr4::Token::DEFAULT_CHANNEL) {
+      UpdatePlsqlBuffer(token.get());
       int line = token->getLine();
       bool boundary = false;
       if (line != _lastDefaultTokenLine) {
@@ -66,8 +71,10 @@ public:
         } else if ((_atSqlPlusCommandBoundary && IsSqlPlusCommand(text)) || IsSqlPlusPrompt(text)) {
           _sqlPlusCommandLine = line;
           boundary = true;
-        } else if (text == ";" || text == "/") {
-          boundary = true;
+        } else if (text == ";") {
+          boundary = !_plsqlBuffer;
+        } else if (text == "/") {
+          boundary = IsStandaloneSlash(token.get());
         }
       } else if (_pendingSetLine == line) {
         std::string text = token->getText();
@@ -81,9 +88,9 @@ public:
       } else if (_sqlPlusCommandLine == line) {
         boundary = true;
       } else if (token->getStartIndex() == token->getStopIndex()) {
-        boundary = token->getText() == ";";
+        boundary = token->getText() == ";" && !_plsqlBuffer;
       }
-      _atSqlPlusCommandBoundary = boundary;
+      _atSqlPlusCommandBoundary = boundary || _keepCommandBoundary;
       _lastDefaultTokenLine = line;
     }
     return token;
@@ -95,8 +102,154 @@ public:
     _atSqlPlusCommandBoundary = true;
     _pendingSetLine = -1;
     _sqlPlusCommandLine = -1;
+    _plsqlBuffer = false;
+    _createHeader = 0;
+    _labelState = 0;
+    _keepCommandBoundary = false;
     antlr4::Lexer::reset();
   };
+
+  static bool IsKeyword(const std::string &text, const char *keyword)
+  {
+    return IEquals(text, keyword);
+  }
+
+  static bool IsUnitKeyword(const std::string &text)
+  {
+    return IsKeyword(text, "procedure") || IsKeyword(text, "function")
+        || IsKeyword(text, "package") || IsKeyword(text, "trigger");
+  }
+
+  /**
+   * Maintains the SQL*Plus PL/SQL buffer. A confirmed PL/SQL unit stays
+   * buffered until a standalone slash, so internal semicolons do not start a
+   * SQL*Plus command. Outside the buffer, only a CREATE unit-header prefix can
+   * arm a candidate. Keyword matching is bounded by the keyword length, so
+   * large literals are never uppercased.
+   */
+  void UpdatePlsqlBuffer(antlr4::Token *token)
+  {
+    _keepCommandBoundary = false;
+    if (IsStandaloneSlash(token)) {
+      _plsqlBuffer = false;
+      _createHeader = 0;
+      _labelState = 0;
+      return;
+    }
+    if (token->getType() == antlr4::Token::EOF) {
+      _plsqlBuffer = false;
+      return;
+    }
+    if (_plsqlBuffer) {
+      return;
+    }
+
+    std::string text = token->getText();
+    bool statementStart = _atSqlPlusCommandBoundary;
+
+    if (_labelState != 0) {
+      if (_labelState == 1 && text == "<") {
+        _labelState = 2;
+        _keepCommandBoundary = true;
+        return;
+      }
+      if (_labelState == 2 && text != "<" && text != ">") {
+        _labelState = 3;
+        _keepCommandBoundary = true;
+        return;
+      }
+      if (_labelState == 3 && text == ">") {
+        _labelState = 4;
+        _keepCommandBoundary = true;
+        return;
+      }
+      if (_labelState == 4 && text == ">") {
+        _labelState = 0;
+        _keepCommandBoundary = true;
+        return;
+      }
+      _labelState = 0;
+    }
+
+    if (statementStart && text == "<") {
+      _labelState = 1;
+      _keepCommandBoundary = true;
+      return;
+    }
+    if (statementStart && (IsKeyword(text, "begin") || IsKeyword(text, "declare"))) {
+      _plsqlBuffer = true;
+      _createHeader = 0;
+      return;
+    }
+    if (statementStart && IsKeyword(text, "create")) {
+      _createHeader = 1;
+      return;
+    }
+
+    switch (_createHeader) {
+      case 1:
+        if (IsKeyword(text, "or")) {
+          _createHeader = 2;
+        } else if (IsKeyword(text, "editionable") || IsKeyword(text, "noneditionable")) {
+          _createHeader = 3;
+        } else if (IsUnitKeyword(text)) {
+          _createHeader = 4;
+        } else if (IsKeyword(text, "type")) {
+          _createHeader = 5;
+        } else {
+          _createHeader = 0;
+        }
+        break;
+      case 2:
+        _createHeader = IsKeyword(text, "replace") ? 3 : 0;
+        break;
+      case 3:
+        if (IsKeyword(text, "editionable") || IsKeyword(text, "noneditionable")) {
+          _createHeader = 3;
+        } else if (IsUnitKeyword(text)) {
+          _createHeader = 4;
+        } else if (IsKeyword(text, "type")) {
+          _createHeader = 5;
+        } else {
+          _createHeader = 0;
+        }
+        break;
+      case 5:
+        _createHeader = IsKeyword(text, "body") ? 4 : 0;
+        break;
+      case 4:
+        if (IsKeyword(text, "is") || IsKeyword(text, "as")
+            || IsKeyword(text, "begin") || IsKeyword(text, "declare")) {
+          _plsqlBuffer = true;
+          _createHeader = 0;
+        } else if (text == ";") {
+          _createHeader = 0;
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** True only for a slash that occupies its own line (SQL*Plus separator). */
+  bool IsStandaloneSlash(antlr4::Token *token)
+  {
+    if (token->getText() != "/") return false;
+    int offset = -2;
+    while (true) {
+      int la = _input->LA(offset);
+      if (la == -1 || la == '\n' || la == '\r') break;
+      if (la != ' ' && la != '\t') return false;
+      offset--;
+    }
+    offset = 1;
+    while (true) {
+      int la = _input->LA(offset);
+      if (la == -1 || la == '\n' || la == '\r') return true;
+      if (la != ' ' && la != '\t') return false;
+      offset++;
+    }
+  }
 
   /**
    * True when REM/REMARK may start a standalone SQL*Plus comment. Boundaries

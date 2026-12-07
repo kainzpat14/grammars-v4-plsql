@@ -5,9 +5,14 @@ export abstract class PlSqlLexerBase extends Lexer {
   private _atSqlPlusCommandBoundary: boolean = true;
   private _pendingSetLine: number = -1;
   private _sqlPlusCommandLine: number = -1;
+  private _plsqlBuffer: boolean = false;
+  private _createHeader: number = 0;
+  private _labelState: number = 0;
+  private _keepCommandBoundary: boolean = false;
   nextToken(): Token {
     const token = super.nextToken();
     if (token.channel === Token.DEFAULT_CHANNEL) {
+      this.UpdatePlsqlBuffer(token);
       const line = token.line;
       let boundary = false;
       if (line !== this._lastDefaultTokenLine) {
@@ -22,8 +27,10 @@ export abstract class PlSqlLexerBase extends Lexer {
                    ["SHOW", "WHENEVER", "TIMING", "START", "@", "CLEAR", "EXEC", "EXECUTE", "EXIT"].includes(upper)) || text.endsWith("\n")) {
           this._sqlPlusCommandLine = line;
           boundary = true;
-        } else if (text === ";" || text === "/") {
-          boundary = true;
+        } else if (text === ";") {
+          boundary = !this._plsqlBuffer;
+        } else if (text === "/") {
+          boundary = this.IsStandaloneSlash(token);
         }
       } else if (this._pendingSetLine === line) {
         const text = token.text || "";
@@ -39,9 +46,9 @@ export abstract class PlSqlLexerBase extends Lexer {
       } else if (this._sqlPlusCommandLine === line) {
         boundary = true;
       } else if (token.start === token.stop) {
-        boundary = token.text === ";";
+        boundary = token.text === ";" && !this._plsqlBuffer;
       }
-      this._atSqlPlusCommandBoundary = boundary;
+      this._atSqlPlusCommandBoundary = boundary || this._keepCommandBoundary;
       this._lastDefaultTokenLine = line;
     }
     return token;
@@ -51,7 +58,151 @@ export abstract class PlSqlLexerBase extends Lexer {
     this._atSqlPlusCommandBoundary = true;
     this._pendingSetLine = -1;
     this._sqlPlusCommandLine = -1;
+    this._plsqlBuffer = false;
+    this._createHeader = 0;
+    this._labelState = 0;
+    this._keepCommandBoundary = false;
     super.reset();
+  }
+  private static IsKeyword(text: string | null | undefined, keyword: string): boolean {
+    return text != null && text.length === keyword.length &&
+      text.toLowerCase() === keyword;
+  }
+  private static IsUnitKeyword(text: string): boolean {
+    return PlSqlLexerBase.IsKeyword(text, "procedure") ||
+      PlSqlLexerBase.IsKeyword(text, "function") ||
+      PlSqlLexerBase.IsKeyword(text, "package") ||
+      PlSqlLexerBase.IsKeyword(text, "trigger");
+  }
+  /**
+   * Keep a confirmed SQL*Plus PL/SQL unit buffered until a standalone slash, so
+   * internal semicolons do not start a SQL*Plus command. Outside the buffer,
+   * only a CREATE unit-header prefix can arm a candidate; keyword matching is
+   * bounded by the keyword length.
+   */
+  private UpdatePlsqlBuffer(token: Token): void {
+    this._keepCommandBoundary = false;
+    if (this.IsStandaloneSlash(token)) {
+      this._plsqlBuffer = false;
+      this._createHeader = 0;
+      this._labelState = 0;
+      return;
+    }
+    if (token.type === Token.EOF) {
+      this._plsqlBuffer = false;
+      return;
+    }
+    if (this._plsqlBuffer) {
+      return;
+    }
+
+    const text = token.text || "";
+    const statementStart = this._atSqlPlusCommandBoundary;
+
+    if (this._labelState !== 0) {
+      if (this._labelState === 1 && text === "<") {
+        this._labelState = 2;
+        this._keepCommandBoundary = true;
+        return;
+      }
+      if (this._labelState === 2 && text !== "<" && text !== ">") {
+        this._labelState = 3;
+        this._keepCommandBoundary = true;
+        return;
+      }
+      if (this._labelState === 3 && text === ">") {
+        this._labelState = 4;
+        this._keepCommandBoundary = true;
+        return;
+      }
+      if (this._labelState === 4 && text === ">") {
+        this._labelState = 0;
+        this._keepCommandBoundary = true;
+        return;
+      }
+      this._labelState = 0;
+    }
+
+    if (statementStart && text === "<") {
+      this._labelState = 1;
+      this._keepCommandBoundary = true;
+      return;
+    }
+    if (statementStart && (PlSqlLexerBase.IsKeyword(text, "begin") ||
+        PlSqlLexerBase.IsKeyword(text, "declare"))) {
+      this._plsqlBuffer = true;
+      this._createHeader = 0;
+      return;
+    }
+    if (statementStart && PlSqlLexerBase.IsKeyword(text, "create")) {
+      this._createHeader = 1;
+      return;
+    }
+
+    switch (this._createHeader) {
+      case 1:
+        if (PlSqlLexerBase.IsKeyword(text, "or")) {
+          this._createHeader = 2;
+        } else if (PlSqlLexerBase.IsKeyword(text, "editionable") ||
+                   PlSqlLexerBase.IsKeyword(text, "noneditionable")) {
+          this._createHeader = 3;
+        } else if (PlSqlLexerBase.IsUnitKeyword(text)) {
+          this._createHeader = 4;
+        } else if (PlSqlLexerBase.IsKeyword(text, "type")) {
+          this._createHeader = 5;
+        } else {
+          this._createHeader = 0;
+        }
+        break;
+      case 2:
+        this._createHeader = PlSqlLexerBase.IsKeyword(text, "replace") ? 3 : 0;
+        break;
+      case 3:
+        if (PlSqlLexerBase.IsKeyword(text, "editionable") ||
+            PlSqlLexerBase.IsKeyword(text, "noneditionable")) {
+          this._createHeader = 3;
+        } else if (PlSqlLexerBase.IsUnitKeyword(text)) {
+          this._createHeader = 4;
+        } else if (PlSqlLexerBase.IsKeyword(text, "type")) {
+          this._createHeader = 5;
+        } else {
+          this._createHeader = 0;
+        }
+        break;
+      case 5:
+        this._createHeader = PlSqlLexerBase.IsKeyword(text, "body") ? 4 : 0;
+        break;
+      case 4:
+        if (PlSqlLexerBase.IsKeyword(text, "is") ||
+            PlSqlLexerBase.IsKeyword(text, "as") ||
+            PlSqlLexerBase.IsKeyword(text, "begin") ||
+            PlSqlLexerBase.IsKeyword(text, "declare")) {
+          this._plsqlBuffer = true;
+          this._createHeader = 0;
+        } else if (text === ";") {
+          this._createHeader = 0;
+        }
+        break;
+      default:
+        break;
+    }
+  }
+  private IsStandaloneSlash(token: Token): boolean {
+    if (token.text !== "/") return false;
+    let offset = -2;
+    while (true) {
+      const la = this.inputStream.LA(offset);
+      if (la === -1 || la === 10 || la === 13) break;
+      if (la !== 32 && la !== 9) return false;
+      offset--;
+    }
+    offset = 1;
+    while (true) {
+      const la = this.inputStream.LA(offset);
+      if (la === -1 || la === 10 || la === 13) return true;
+      if (la !== 32 && la !== 9) return false;
+      offset++;
+    }
   }
   IsSqlPlusCommandStart(): boolean {
     return this._atSqlPlusCommandBoundary;

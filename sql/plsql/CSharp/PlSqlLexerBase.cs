@@ -15,6 +15,10 @@ public class PlSqlLexerBase : Lexer
     bool _atSqlPlusCommandBoundary = true;
     int _pendingSetLine = -1;
     int _sqlPlusCommandLine = -1;
+    bool _plsqlBuffer = false;
+    int _createHeader = 0;
+    int _labelState = 0;
+    bool _keepCommandBoundary = false;
 
     public override string[] RuleNames => throw new NotImplementedException();
 
@@ -43,6 +47,7 @@ public class PlSqlLexerBase : Lexer
     {
         IToken token = base.NextToken();
         if (token.Channel == TokenConstants.DefaultChannel) {
+            UpdatePlsqlBuffer(token);
             int line = token.Line;
             bool boundary = false;
             if (line != _lastDefaultTokenLine) {
@@ -55,8 +60,10 @@ public class PlSqlLexerBase : Lexer
                 } else if ((_atSqlPlusCommandBoundary && SqlPlusCommands.Contains(text)) || IsSqlPlusPrompt(text)) {
                     _sqlPlusCommandLine = line;
                     boundary = true;
-                } else if (text == ";" || text == "/") {
-                    boundary = true;
+                } else if (text == ";") {
+                    boundary = !_plsqlBuffer;
+                } else if (text == "/") {
+                    boundary = IsStandaloneSlash(token);
                 }
             } else if (_pendingSetLine == line) {
                 string text = token.Text;
@@ -70,9 +77,9 @@ public class PlSqlLexerBase : Lexer
             } else if (_sqlPlusCommandLine == line) {
                 boundary = true;
             } else if (token.StartIndex == token.StopIndex) {
-                boundary = token.Text == ";";
+                boundary = token.Text == ";" && !_plsqlBuffer;
             }
-            _atSqlPlusCommandBoundary = boundary;
+            _atSqlPlusCommandBoundary = boundary || _keepCommandBoundary;
             _lastDefaultTokenLine = line;
         }
         return token;
@@ -83,8 +90,159 @@ public class PlSqlLexerBase : Lexer
         _atSqlPlusCommandBoundary = true;
         _pendingSetLine = -1;
         _sqlPlusCommandLine = -1;
+        _plsqlBuffer = false;
+        _createHeader = 0;
+        _labelState = 0;
+        _keepCommandBoundary = false;
         base.Reset();
     }
+
+    static bool IsKeyword(string text, string keyword)
+    {
+        return text != null && text.Length == keyword.Length
+                && string.Equals(text, keyword, StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool IsUnitKeyword(string text)
+    {
+        return IsKeyword(text, "PROCEDURE")
+                || IsKeyword(text, "FUNCTION")
+                || IsKeyword(text, "PACKAGE")
+                || IsKeyword(text, "TRIGGER");
+    }
+
+    /**
+     * Maintains the SQL*Plus PL/SQL buffer. A confirmed PL/SQL unit stays
+     * buffered until a standalone slash, so internal semicolons do not start a
+     * SQL*Plus command. Outside the buffer, only a CREATE unit-header prefix can
+     * arm a candidate. Keywords are compared only at matching lengths, so large
+     * literals are never uppercased.
+     */
+    void UpdatePlsqlBuffer(IToken token)
+    {
+        _keepCommandBoundary = false;
+        if (IsStandaloneSlash(token)) {
+            _plsqlBuffer = false;
+            _createHeader = 0;
+            _labelState = 0;
+            return;
+        }
+        if (token.Type == TokenConstants.EOF) {
+            _plsqlBuffer = false;
+            return;
+        }
+        if (_plsqlBuffer) {
+            return;
+        }
+
+        string text = token.Text;
+        if (text == null) return;
+        bool statementStart = _atSqlPlusCommandBoundary;
+
+        if (_labelState != 0) {
+            if (_labelState == 1 && text == "<") {
+                _labelState = 2;
+                _keepCommandBoundary = true;
+                return;
+            }
+            if (_labelState == 2 && text != "<" && text != ">") {
+                _labelState = 3;
+                _keepCommandBoundary = true;
+                return;
+            }
+            if (_labelState == 3 && text == ">") {
+                _labelState = 4;
+                _keepCommandBoundary = true;
+                return;
+            }
+            if (_labelState == 4 && text == ">") {
+                _labelState = 0;
+                _keepCommandBoundary = true;
+                return;
+            }
+            _labelState = 0;
+        }
+
+        if (statementStart && text == "<") {
+            _labelState = 1;
+            _keepCommandBoundary = true;
+            return;
+        }
+        if (statementStart && (IsKeyword(text, "BEGIN") || IsKeyword(text, "DECLARE"))) {
+            _plsqlBuffer = true;
+            _createHeader = 0;
+            return;
+        }
+        if (statementStart && IsKeyword(text, "CREATE")) {
+            _createHeader = 1;
+            return;
+        }
+
+        switch (_createHeader) {
+            case 1:
+                if (IsKeyword(text, "OR")) {
+                    _createHeader = 2;
+                } else if (IsKeyword(text, "EDITIONABLE") || IsKeyword(text, "NONEDITIONABLE")) {
+                    _createHeader = 3;
+                } else if (IsUnitKeyword(text)) {
+                    _createHeader = 4;
+                } else if (IsKeyword(text, "TYPE")) {
+                    _createHeader = 5;
+                } else {
+                    _createHeader = 0;
+                }
+                break;
+            case 2:
+                _createHeader = IsKeyword(text, "REPLACE") ? 3 : 0;
+                break;
+            case 3:
+                if (IsKeyword(text, "EDITIONABLE") || IsKeyword(text, "NONEDITIONABLE")) {
+                    _createHeader = 3;
+                } else if (IsUnitKeyword(text)) {
+                    _createHeader = 4;
+                } else if (IsKeyword(text, "TYPE")) {
+                    _createHeader = 5;
+                } else {
+                    _createHeader = 0;
+                }
+                break;
+            case 5:
+                _createHeader = IsKeyword(text, "BODY") ? 4 : 0;
+                break;
+            case 4:
+                if (IsKeyword(text, "IS") || IsKeyword(text, "AS")
+                        || IsKeyword(text, "BEGIN") || IsKeyword(text, "DECLARE")) {
+                    _plsqlBuffer = true;
+                    _createHeader = 0;
+                } else if (text == ";") {
+                    _createHeader = 0;
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    /** True only for a slash that occupies its own line (SQL*Plus separator). */
+    bool IsStandaloneSlash(IToken token)
+    {
+        if (token.Text != "/") return false;
+        int offset = -2;
+        while (true) {
+            int la = InputStream.LA(offset);
+            if (la == -1 || la == '\n' || la == '\r') break;
+            if (la != ' ' && la != '\t') return false;
+            offset--;
+        }
+        offset = 1;
+        while (true) {
+            int la = InputStream.LA(offset);
+            if (la == -1 || la == '\n' || la == '\r') return true;
+            if (la != ' ' && la != '\t') return false;
+            offset++;
+        }
+    }
+
     /**
      * True when REM/REMARK may start a standalone SQL*Plus comment. Boundaries
      * are the beginning of input, a semicolon, a standalone slash, or a

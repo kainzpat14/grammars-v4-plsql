@@ -12,6 +12,10 @@ type PlSqlLexerBase struct {
     _atSqlPlusCommandBoundary bool
     _pendingSetLine          int
     _sqlPlusCommandLine      int
+    _plsqlBuffer             bool
+    _createHeader            int
+    _labelState              int
+    _keepCommandBoundary     bool
 }
 func isSqlPlusCommand(text string) bool {
     switch strings.ToUpper(text) {
@@ -24,6 +28,7 @@ func isSqlPlusCommand(text string) bool {
 func (l *PlSqlLexerBase) NextToken() antlr.Token {
     token := l.BaseLexer.NextToken()
     if token.GetChannel() == antlr.TokenDefaultChannel {
+        l.UpdatePlsqlBuffer(token)
         line := token.GetLine()
         boundary := false
         if line != l._lastDefaultTokenLine {
@@ -36,8 +41,10 @@ func (l *PlSqlLexerBase) NextToken() antlr.Token {
             } else if (l.IsSqlPlusCommandStart() && isSqlPlusCommand(text)) || l.IsSqlPlusPrompt(text) {
                 l._sqlPlusCommandLine = line
                 boundary = true
-            } else if text == ";" || text == "/" {
-                boundary = true
+            } else if text == ";" {
+                boundary = !l._plsqlBuffer
+            } else if text == "/" {
+                boundary = l.IsStandaloneSlash(token)
             }
         } else if l._pendingSetLine == line {
             text := token.GetText()
@@ -51,9 +58,9 @@ func (l *PlSqlLexerBase) NextToken() antlr.Token {
         } else if l._sqlPlusCommandLine == line {
             boundary = true
         } else if token.GetStart() == token.GetStop() {
-            boundary = token.GetText() == ";"
+            boundary = token.GetText() == ";" && !l._plsqlBuffer
         }
-        l._atSqlPlusCommandBoundary = boundary
+        l._atSqlPlusCommandBoundary = boundary || l._keepCommandBoundary
         l._lastDefaultTokenLine = line
     }
     return token
@@ -63,6 +70,159 @@ func (l *PlSqlLexerBase) resetCommandState() {
     l._atSqlPlusCommandBoundary = true
     l._pendingSetLine = 0
     l._sqlPlusCommandLine = 0
+    l._plsqlBuffer = false
+    l._createHeader = 0
+    l._labelState = 0
+    l._keepCommandBoundary = false
+}
+
+func isKeyword(text string, keyword string) bool {
+    return len(text) == len(keyword) && strings.EqualFold(text, keyword)
+}
+
+func isUnitKeyword(text string) bool {
+    return isKeyword(text, "PROCEDURE") || isKeyword(text, "FUNCTION") ||
+        isKeyword(text, "PACKAGE") || isKeyword(text, "TRIGGER")
+}
+
+/**
+ * UpdatePlsqlBuffer keeps a confirmed SQL*Plus PL/SQL unit buffered until a
+ * standalone slash, so internal semicolons do not start a SQL*Plus command.
+ * Outside the buffer, only a CREATE unit-header prefix can arm a candidate.
+ * Keyword matching is bounded by the keyword length.
+ */
+func (l *PlSqlLexerBase) UpdatePlsqlBuffer(token antlr.Token) {
+    l._keepCommandBoundary = false
+    if l.IsStandaloneSlash(token) {
+        l._plsqlBuffer = false
+        l._createHeader = 0
+        l._labelState = 0
+        return
+    }
+    if token.GetTokenType() == antlr.TokenEOF {
+        l._plsqlBuffer = false
+        return
+    }
+    if l._plsqlBuffer {
+        return
+    }
+
+    text := token.GetText()
+    statementStart := l.IsSqlPlusCommandStart()
+
+    if l._labelState != 0 {
+        if l._labelState == 1 && text == "<" {
+            l._labelState = 2
+            l._keepCommandBoundary = true
+            return
+        }
+        if l._labelState == 2 && text != "<" && text != ">" {
+            l._labelState = 3
+            l._keepCommandBoundary = true
+            return
+        }
+        if l._labelState == 3 && text == ">" {
+            l._labelState = 4
+            l._keepCommandBoundary = true
+            return
+        }
+        if l._labelState == 4 && text == ">" {
+            l._labelState = 0
+            l._keepCommandBoundary = true
+            return
+        }
+        l._labelState = 0
+    }
+
+    if statementStart && text == "<" {
+        l._labelState = 1
+        l._keepCommandBoundary = true
+        return
+    }
+    if statementStart && (isKeyword(text, "BEGIN") || isKeyword(text, "DECLARE")) {
+        l._plsqlBuffer = true
+        l._createHeader = 0
+        return
+    }
+    if statementStart && isKeyword(text, "CREATE") {
+        l._createHeader = 1
+        return
+    }
+
+    switch l._createHeader {
+    case 1:
+        if isKeyword(text, "OR") {
+            l._createHeader = 2
+        } else if isKeyword(text, "EDITIONABLE") || isKeyword(text, "NONEDITIONABLE") {
+            l._createHeader = 3
+        } else if isUnitKeyword(text) {
+            l._createHeader = 4
+        } else if isKeyword(text, "TYPE") {
+            l._createHeader = 5
+        } else {
+            l._createHeader = 0
+        }
+    case 2:
+        if isKeyword(text, "REPLACE") {
+            l._createHeader = 3
+        } else {
+            l._createHeader = 0
+        }
+    case 3:
+        if isKeyword(text, "EDITIONABLE") || isKeyword(text, "NONEDITIONABLE") {
+            l._createHeader = 3
+        } else if isUnitKeyword(text) {
+            l._createHeader = 4
+        } else if isKeyword(text, "TYPE") {
+            l._createHeader = 5
+        } else {
+            l._createHeader = 0
+        }
+    case 5:
+        if isKeyword(text, "BODY") {
+            l._createHeader = 4
+        } else {
+            l._createHeader = 0
+        }
+    case 4:
+        if isKeyword(text, "IS") || isKeyword(text, "AS") ||
+            isKeyword(text, "BEGIN") || isKeyword(text, "DECLARE") {
+            l._plsqlBuffer = true
+            l._createHeader = 0
+        } else if text == ";" {
+            l._createHeader = 0
+        }
+    }
+}
+
+/** IsStandaloneSlash reports whether slash occupies its own line. */
+func (l *PlSqlLexerBase) IsStandaloneSlash(token antlr.Token) bool {
+    if token.GetText() != "/" {
+        return false
+    }
+    input := l.GetInputStream()
+    offset := -2
+    for {
+        la := input.LA(offset)
+        if la == -1 || la == '\n' || la == '\r' {
+            break
+        }
+        if la != ' ' && la != '\t' {
+            return false
+        }
+        offset--
+    }
+    offset = 1
+    for {
+        la := input.LA(offset)
+        if la == -1 || la == '\n' || la == '\r' {
+            return true
+        }
+        if la != ' ' && la != '\t' {
+            return false
+        }
+        offset++
+    }
 }
 
 func (l *PlSqlLexerBase) Reset() {
