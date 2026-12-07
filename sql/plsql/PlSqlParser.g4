@@ -6786,10 +6786,14 @@ java_spec
     ;
 
 c_spec
-    : (LANGUAGE C_LETTER | EXTERNAL) (
+    : LANGUAGE C_LETTER (
         NAME id_expression LIBRARY identifier
         | LIBRARY identifier (NAME id_expression)?
     ) c_agent_in_clause? (WITH CONTEXT)? c_parameters_clause? c_agent_in_clause?
+    | EXTERNAL (
+        NAME id_expression LIBRARY identifier
+        | LIBRARY identifier (NAME id_expression)?
+    ) c_agent_in_clause? (WITH CONTEXT)? (LANGUAGE C_LETTER)? c_parameters_clause? c_agent_in_clause?
     ;
 
 c_agent_in_clause
@@ -7429,7 +7433,7 @@ pivot_for_clause
     ;
 
 pivot_in_clause
-    : IN '(' (subquery | ANY (',' ANY)* | pivot_in_clause_element (',' pivot_in_clause_element)*) ')'
+    : IN '(' (subquery | ANY (',' ANY)* | pivot_in_clause_element (',' pivot_in_clause_element)*)? ')'
     ;
 
 pivot_in_clause_element
