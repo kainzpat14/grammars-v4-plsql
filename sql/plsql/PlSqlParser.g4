@@ -1353,11 +1353,11 @@ create_sequence
 // Common Sequence
 
 sequence_spec
-    : INCREMENT BY UNSIGNED_INTEGER
+    : INCREMENT BY (PLUS_SIGN | MINUS_SIGN)? UNSIGNED_INTEGER
     | sequence_start_clause
-    | MAXVALUE UNSIGNED_INTEGER
+    | MAXVALUE (PLUS_SIGN | MINUS_SIGN)? UNSIGNED_INTEGER
     | NOMAXVALUE
-    | MINVALUE UNSIGNED_INTEGER
+    | MINVALUE (PLUS_SIGN | MINUS_SIGN)? UNSIGNED_INTEGER
     | NOMINVALUE
     | CYCLE
     | NOCYCLE
@@ -1377,7 +1377,7 @@ sequence_spec
     ;
 
 sequence_start_clause
-    : START WITH (UNSIGNED_INTEGER | APPROXIMATE_NUM_LIT)
+    : START WITH ((PLUS_SIGN | MINUS_SIGN)? UNSIGNED_INTEGER | APPROXIMATE_NUM_LIT)
     ;
 
 // https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/CREATE-ANALYTIC-VIEW.html

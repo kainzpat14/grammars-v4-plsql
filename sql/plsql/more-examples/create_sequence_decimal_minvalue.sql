@@ -1,0 +1,1 @@
+CREATE SEQUENCE bad_seq MINVALUE -1.5;

@@ -9,6 +9,8 @@ export default abstract class PlSqlLexerBase extends Lexer {
   private _sqlPlusCommandLine: number = -1;
   private _plsqlBuffer: boolean = false;
   private _createHeader: number = 0;
+  private _withHeader: number = 0;
+  private _compoundTrigger: number = 0;
   private _labelState: number = 0;
   private _keepCommandBoundary: boolean = false;
   nextToken(): Token {
@@ -62,6 +64,8 @@ export default abstract class PlSqlLexerBase extends Lexer {
     this._sqlPlusCommandLine = -1;
     this._plsqlBuffer = false;
     this._createHeader = 0;
+    this._withHeader = 0;
+    this._compoundTrigger = 0;
     this._labelState = 0;
     this._keepCommandBoundary = false;
     super.reset();
@@ -87,11 +91,15 @@ export default abstract class PlSqlLexerBase extends Lexer {
     if (this.IsStandaloneSlash(token)) {
       this._plsqlBuffer = false;
       this._createHeader = 0;
+      this._withHeader = 0;
+      this._compoundTrigger = 0;
       this._labelState = 0;
       return;
     }
     if (token.type === Token.EOF) {
       this._plsqlBuffer = false;
+      this._withHeader = 0;
+      this._compoundTrigger = 0;
       return;
     }
     if (this._plsqlBuffer) {
@@ -130,6 +138,39 @@ export default abstract class PlSqlLexerBase extends Lexer {
       this._keepCommandBoundary = true;
       return;
     }
+    if (this._withHeader === 1) {
+      if (PlSqlLexerBase.IsKeyword(text, "function") ||
+          PlSqlLexerBase.IsKeyword(text, "procedure")) {
+        this._withHeader = 2;
+        return;
+      }
+      // An ordinary WITH CTE is SQL, not a PL/SQL routine header.
+      this._withHeader = 0;
+    } else if (this._withHeader === 2) {
+      if (PlSqlLexerBase.IsKeyword(text, "as") || text === "(") {
+        // WITH function AS (...) is a CTE named function, not a routine.
+        this._withHeader = 0;
+      } else {
+        this._withHeader = 3;
+        return;
+      }
+    } else if (this._withHeader === 3) {
+      if (PlSqlLexerBase.IsKeyword(text, "is") ||
+          PlSqlLexerBase.IsKeyword(text, "as") ||
+          PlSqlLexerBase.IsKeyword(text, "begin") ||
+          PlSqlLexerBase.IsKeyword(text, "declare")) {
+        this._plsqlBuffer = true;
+        this._withHeader = 0;
+      } else if (text === ";") {
+        this._withHeader = 0;
+      }
+      return;
+    }
+    if (statementStart && PlSqlLexerBase.IsKeyword(text, "with")) {
+      this._withHeader = 1;
+      this._createHeader = 0;
+      return;
+    }
     if (statementStart && (PlSqlLexerBase.IsKeyword(text, "begin") ||
         PlSqlLexerBase.IsKeyword(text, "declare"))) {
       this._plsqlBuffer = true;
@@ -149,7 +190,7 @@ export default abstract class PlSqlLexerBase extends Lexer {
                    PlSqlLexerBase.IsKeyword(text, "noneditionable")) {
           this._createHeader = 3;
         } else if (PlSqlLexerBase.IsUnitKeyword(text)) {
-          this._createHeader = 4;
+          this._createHeader = PlSqlLexerBase.IsKeyword(text, "trigger") ? 6 : 4;
         } else if (PlSqlLexerBase.IsKeyword(text, "type")) {
           this._createHeader = 5;
         } else {
@@ -164,7 +205,7 @@ export default abstract class PlSqlLexerBase extends Lexer {
             PlSqlLexerBase.IsKeyword(text, "noneditionable")) {
           this._createHeader = 3;
         } else if (PlSqlLexerBase.IsUnitKeyword(text)) {
-          this._createHeader = 4;
+          this._createHeader = PlSqlLexerBase.IsKeyword(text, "trigger") ? 6 : 4;
         } else if (PlSqlLexerBase.IsKeyword(text, "type")) {
           this._createHeader = 5;
         } else {
@@ -183,6 +224,29 @@ export default abstract class PlSqlLexerBase extends Lexer {
           this._createHeader = 0;
         } else if (text === ";") {
           this._createHeader = 0;
+        }
+        break;
+      case 6:
+        if (PlSqlLexerBase.IsKeyword(text, "compound")) {
+          this._compoundTrigger = 1;
+        } else if (this._compoundTrigger === 1 &&
+                   PlSqlLexerBase.IsKeyword(text, "trigger")) {
+          // A compound trigger starts its declaration section right after
+          // COMPOUND TRIGGER, without an IS/AS keyword.
+          this._plsqlBuffer = true;
+          this._createHeader = 0;
+          this._compoundTrigger = 0;
+        } else {
+          this._compoundTrigger = 0;
+          if (PlSqlLexerBase.IsKeyword(text, "is") ||
+              PlSqlLexerBase.IsKeyword(text, "as") ||
+              PlSqlLexerBase.IsKeyword(text, "begin") ||
+              PlSqlLexerBase.IsKeyword(text, "declare")) {
+            this._plsqlBuffer = true;
+            this._createHeader = 0;
+          } else if (text === ";") {
+            this._createHeader = 0;
+          }
         }
         break;
       default:

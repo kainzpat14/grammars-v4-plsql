@@ -10,6 +10,8 @@ class PlSqlLexerBase(Lexer):
     _sqlPlusCommandLine = -1
     _plsqlBuffer = False
     _createHeader = 0
+    _withHeader = 0
+    _compoundTrigger = 0
     _labelState = 0
     _keepCommandBoundary = False
 
@@ -21,6 +23,8 @@ class PlSqlLexerBase(Lexer):
         self._sqlPlusCommandLine = -1
         self._plsqlBuffer = False
         self._createHeader = 0
+        self._withHeader = 0
+        self._compoundTrigger = 0
         self._labelState = 0
         self._keepCommandBoundary = False
 
@@ -68,6 +72,8 @@ class PlSqlLexerBase(Lexer):
         self._sqlPlusCommandLine = -1
         self._plsqlBuffer = False
         self._createHeader = 0
+        self._withHeader = 0
+        self._compoundTrigger = 0
         self._labelState = 0
         self._keepCommandBoundary = False
         super().reset()
@@ -92,10 +98,14 @@ class PlSqlLexerBase(Lexer):
         if self.IsStandaloneSlash(token):
             self._plsqlBuffer = False
             self._createHeader = 0
+            self._withHeader = 0
+            self._compoundTrigger = 0
             self._labelState = 0
             return
         if token.type == Token.EOF:
             self._plsqlBuffer = False
+            self._withHeader = 0
+            self._compoundTrigger = 0
             return
         if self._plsqlBuffer:
             return
@@ -126,6 +136,31 @@ class PlSqlLexerBase(Lexer):
             self._labelState = 1
             self._keepCommandBoundary = True
             return
+        if self._withHeader == 1:
+            if self.IsKeyword(text, "function") or self.IsKeyword(text, "procedure"):
+                self._withHeader = 2
+                return
+            # An ordinary WITH CTE is SQL, not a PL/SQL routine header.
+            self._withHeader = 0
+        elif self._withHeader == 2:
+            if self.IsKeyword(text, "as") or text == "(":
+                # WITH function AS (...) is a CTE named function, not a routine.
+                self._withHeader = 0
+            else:
+                self._withHeader = 3
+                return
+        elif self._withHeader == 3:
+            if (self.IsKeyword(text, "is") or self.IsKeyword(text, "as")
+                    or self.IsKeyword(text, "begin") or self.IsKeyword(text, "declare")):
+                self._plsqlBuffer = True
+                self._withHeader = 0
+            elif text == ";":
+                self._withHeader = 0
+            return
+        if statementStart and self.IsKeyword(text, "with"):
+            self._withHeader = 1
+            self._createHeader = 0
+            return
         if statementStart and (self.IsKeyword(text, "begin") or self.IsKeyword(text, "declare")):
             self._plsqlBuffer = True
             self._createHeader = 0
@@ -140,7 +175,7 @@ class PlSqlLexerBase(Lexer):
             elif self.IsKeyword(text, "editionable") or self.IsKeyword(text, "noneditionable"):
                 self._createHeader = 3
             elif self.IsUnitKeyword(text):
-                self._createHeader = 4
+                self._createHeader = 6 if self.IsKeyword(text, "trigger") else 4
             elif self.IsKeyword(text, "type"):
                 self._createHeader = 5
             else:
@@ -151,7 +186,7 @@ class PlSqlLexerBase(Lexer):
             if self.IsKeyword(text, "editionable") or self.IsKeyword(text, "noneditionable"):
                 self._createHeader = 3
             elif self.IsUnitKeyword(text):
-                self._createHeader = 4
+                self._createHeader = 6 if self.IsKeyword(text, "trigger") else 4
             elif self.IsKeyword(text, "type"):
                 self._createHeader = 5
             else:
@@ -165,6 +200,23 @@ class PlSqlLexerBase(Lexer):
                 self._createHeader = 0
             elif text == ";":
                 self._createHeader = 0
+        elif self._createHeader == 6:
+            if self.IsKeyword(text, "compound"):
+                self._compoundTrigger = 1
+            elif self._compoundTrigger == 1 and self.IsKeyword(text, "trigger"):
+                # A compound trigger starts its declaration section right
+                # after COMPOUND TRIGGER, without an IS/AS keyword.
+                self._plsqlBuffer = True
+                self._createHeader = 0
+                self._compoundTrigger = 0
+            else:
+                self._compoundTrigger = 0
+                if (self.IsKeyword(text, "is") or self.IsKeyword(text, "as")
+                        or self.IsKeyword(text, "begin") or self.IsKeyword(text, "declare")):
+                    self._plsqlBuffer = True
+                    self._createHeader = 0
+                elif text == ";":
+                    self._createHeader = 0
 
     def IsStandaloneSlash(self, token):
         if token.text != "/":

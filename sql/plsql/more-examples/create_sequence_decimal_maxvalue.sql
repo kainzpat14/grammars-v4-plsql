@@ -1,0 +1,1 @@
+CREATE SEQUENCE bad_seq MAXVALUE -1.5;

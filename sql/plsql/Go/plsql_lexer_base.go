@@ -14,6 +14,8 @@ type PlSqlLexerBase struct {
     _sqlPlusCommandLine      int
     _plsqlBuffer             bool
     _createHeader            int
+    _withHeader              int
+    _compoundTrigger         int
     _labelState              int
     _keepCommandBoundary     bool
 }
@@ -72,6 +74,8 @@ func (l *PlSqlLexerBase) resetCommandState() {
     l._sqlPlusCommandLine = 0
     l._plsqlBuffer = false
     l._createHeader = 0
+    l._withHeader = 0
+    l._compoundTrigger = 0
     l._labelState = 0
     l._keepCommandBoundary = false
 }
@@ -96,11 +100,15 @@ func (l *PlSqlLexerBase) UpdatePlsqlBuffer(token antlr.Token) {
     if l.IsStandaloneSlash(token) {
         l._plsqlBuffer = false
         l._createHeader = 0
+        l._withHeader = 0
+        l._compoundTrigger = 0
         l._labelState = 0
         return
     }
     if token.GetTokenType() == antlr.TokenEOF {
         l._plsqlBuffer = false
+        l._withHeader = 0
+        l._compoundTrigger = 0
         return
     }
     if l._plsqlBuffer {
@@ -139,6 +147,36 @@ func (l *PlSqlLexerBase) UpdatePlsqlBuffer(token antlr.Token) {
         l._keepCommandBoundary = true
         return
     }
+    if l._withHeader == 1 {
+        if isKeyword(text, "FUNCTION") || isKeyword(text, "PROCEDURE") {
+            l._withHeader = 2
+            return
+        }
+        // An ordinary WITH CTE is SQL, not a PL/SQL routine header.
+        l._withHeader = 0
+    } else if l._withHeader == 2 {
+        if isKeyword(text, "AS") || text == "(" {
+            // WITH function AS (...) is a CTE named function, not a routine.
+            l._withHeader = 0
+        } else {
+            l._withHeader = 3
+            return
+        }
+    } else if l._withHeader == 3 {
+        if isKeyword(text, "IS") || isKeyword(text, "AS") ||
+            isKeyword(text, "BEGIN") || isKeyword(text, "DECLARE") {
+            l._plsqlBuffer = true
+            l._withHeader = 0
+        } else if text == ";" {
+            l._withHeader = 0
+        }
+        return
+    }
+    if statementStart && isKeyword(text, "WITH") {
+        l._withHeader = 1
+        l._createHeader = 0
+        return
+    }
     if statementStart && (isKeyword(text, "BEGIN") || isKeyword(text, "DECLARE")) {
         l._plsqlBuffer = true
         l._createHeader = 0
@@ -156,7 +194,11 @@ func (l *PlSqlLexerBase) UpdatePlsqlBuffer(token antlr.Token) {
         } else if isKeyword(text, "EDITIONABLE") || isKeyword(text, "NONEDITIONABLE") {
             l._createHeader = 3
         } else if isUnitKeyword(text) {
-            l._createHeader = 4
+            if isKeyword(text, "TRIGGER") {
+                l._createHeader = 6
+            } else {
+                l._createHeader = 4
+            }
         } else if isKeyword(text, "TYPE") {
             l._createHeader = 5
         } else {
@@ -172,7 +214,11 @@ func (l *PlSqlLexerBase) UpdatePlsqlBuffer(token antlr.Token) {
         if isKeyword(text, "EDITIONABLE") || isKeyword(text, "NONEDITIONABLE") {
             l._createHeader = 3
         } else if isUnitKeyword(text) {
-            l._createHeader = 4
+            if isKeyword(text, "TRIGGER") {
+                l._createHeader = 6
+            } else {
+                l._createHeader = 4
+            }
         } else if isKeyword(text, "TYPE") {
             l._createHeader = 5
         } else {
@@ -191,6 +237,25 @@ func (l *PlSqlLexerBase) UpdatePlsqlBuffer(token antlr.Token) {
             l._createHeader = 0
         } else if text == ";" {
             l._createHeader = 0
+        }
+    case 6:
+        if isKeyword(text, "COMPOUND") {
+            l._compoundTrigger = 1
+        } else if l._compoundTrigger == 1 && isKeyword(text, "TRIGGER") {
+            // A compound trigger starts its declaration section right after
+            // COMPOUND TRIGGER, without an IS/AS keyword.
+            l._plsqlBuffer = true
+            l._createHeader = 0
+            l._compoundTrigger = 0
+        } else {
+            l._compoundTrigger = 0
+            if isKeyword(text, "IS") || isKeyword(text, "AS") ||
+                isKeyword(text, "BEGIN") || isKeyword(text, "DECLARE") {
+                l._plsqlBuffer = true
+                l._createHeader = 0
+            } else if text == ";" {
+                l._createHeader = 0
+            }
         }
     }
 }
