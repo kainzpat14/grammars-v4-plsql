@@ -787,6 +787,8 @@ procedure_spec
         | PARALLEL_ENABLE
         | DETERMINISTIC
     )* (AS call_spec)? ';'
+    | PROCEDURE identifier '(' (parameter ',')* conditional_parameter_spec
+      conditional_parameter_procedure_spec_tail_directive
     ;
 
 function_spec
@@ -799,6 +801,8 @@ function_spec
         | SHARD_ENABLE
         | accessible_by_clause
     )* (AS call_spec)? ';'
+    | FUNCTION identifier '(' (parameter ',')* conditional_parameter_spec
+      conditional_parameter_function_spec_tail_directive
     ;
 
 package_obj_body
@@ -853,6 +857,8 @@ function_body
         ( (IS | AS) (DECLARE? seq_of_declare_specs? body | call_spec))
         | (PIPELINED | AGGREGATE) USING implementation_type_name
     ) ';'
+    | FUNCTION identifier '(' (parameter ',')* conditional_parameter_spec
+      conditional_parameter_function_tail_directive
     ;
 
 procedure_body
@@ -861,6 +867,85 @@ procedure_body
         | call_spec
         | EXTERNAL
     ) ';'
+    | PROCEDURE identifier '(' (parameter ',')* conditional_parameter_spec
+      conditional_parameter_procedure_tail_directive
+    ;
+
+// A conditional compilation fragment may begin in a formal parameter default
+// expression and finish the enclosing subprogram declaration in each branch.
+conditional_parameter_spec
+    : parameter_name (IN | OUT | INOUT | NOCOPY)* type_spec? (ASSIGN_OP | DEFAULT)
+    ;
+
+conditional_parameter_procedure_tail_directive
+    : DOLLAR_IF condition DOLLAR_THEN conditional_parameter_procedure_tail (
+        DOLLAR_ELSIF condition DOLLAR_THEN conditional_parameter_procedure_tail
+    )* (DOLLAR_ELSE conditional_parameter_procedure_tail)? DOLLAR_END
+    ;
+
+conditional_parameter_parameter_list_tail
+    : (',' parameter)* ')'
+    ;
+
+conditional_parameter_procedure_tail
+    : expression conditional_parameter_parameter_list_tail procedure_properties? (IS | AS) (
+        DECLARE? seq_of_declare_specs? body
+        | call_spec
+        | EXTERNAL
+    ) ';'
+    ;
+
+conditional_parameter_procedure_spec_tail_directive
+    : DOLLAR_IF condition DOLLAR_THEN conditional_parameter_procedure_spec_tail (
+        DOLLAR_ELSIF condition DOLLAR_THEN conditional_parameter_procedure_spec_tail
+    )* (DOLLAR_ELSE conditional_parameter_procedure_spec_tail)? DOLLAR_END
+    ;
+
+conditional_parameter_procedure_spec_tail
+    : expression conditional_parameter_parameter_list_tail (
+        invoker_rights_clause
+        | accessible_by_clause
+        | PARALLEL_ENABLE
+        | DETERMINISTIC
+    )* (AS call_spec)? ';'
+    ;
+
+conditional_parameter_function_tail_directive
+    : DOLLAR_IF condition DOLLAR_THEN conditional_parameter_function_tail (
+        DOLLAR_ELSIF condition DOLLAR_THEN conditional_parameter_function_tail
+    )* (DOLLAR_ELSE conditional_parameter_function_tail)? DOLLAR_END
+    ;
+
+conditional_parameter_function_tail
+    : expression conditional_parameter_parameter_list_tail RETURN type_spec (
+        PIPELINED
+        | DETERMINISTIC
+        | invoker_rights_clause
+        | parallel_enable_clause
+        | result_cache_clause
+        | streaming_clause
+    )* (
+        (IS | AS) (DECLARE? seq_of_declare_specs? body | call_spec)
+        | (PIPELINED | AGGREGATE) USING implementation_type_name
+    ) ';'
+    ;
+
+conditional_parameter_function_spec_tail_directive
+    : DOLLAR_IF condition DOLLAR_THEN conditional_parameter_function_spec_tail (
+        DOLLAR_ELSIF condition DOLLAR_THEN conditional_parameter_function_spec_tail
+    )* (DOLLAR_ELSE conditional_parameter_function_spec_tail)? DOLLAR_END
+    ;
+
+conditional_parameter_function_spec_tail
+    : expression conditional_parameter_parameter_list_tail RETURN type_spec invoker_rights_clause? (
+        DETERMINISTIC
+        | PIPELINED ((ROW | TABLE) POLYMORPHIC)?
+        | parallel_enable_clause
+        | RESULT_CACHE
+        | streaming_clause
+        | SHARD_ENABLE
+        | accessible_by_clause
+    )* (AS call_spec)? ';'
     ;
 
 create_procedure_body
@@ -6822,6 +6907,7 @@ c_property
 
 parameter
     : parameter_name (IN | OUT | INOUT | NOCOPY)* type_spec? default_value_part?
+    | parameter_name ELLIPSIS
     ;
 
 default_value_part
@@ -6884,7 +6970,8 @@ pragma_declaration
         | COVERAGE '(' CHAR_STRING ')'
         | SUPPRESSES_WARNING_6009 ('(' (CHAR_STRING | id_expression) ')')?
         | TIMESTAMP '(' CHAR_STRING ')'
-        | SUPPLEMENTAL_LOG_DATA '(' identifier ',' identifier ')'
+        | SUPPLEMENTAL_LOG_DATA '(' (identifier | DEFAULT) ',' identifier ')'
+        | INTERFACE '(' identifier ',' identifier ')'
         | UDF
     ) ';'
     ;
@@ -6906,7 +6993,25 @@ ref_cursor_type_def
     ;
 
 type_declaration
-    : TYPE identifier IS (table_type_def | varray_type_def | record_type_def | ref_cursor_type_def) ';'
+    : TYPE identifier IS (
+        table_type_def
+        | varray_type_def
+        | record_type_def
+        | ref_cursor_type_def
+        | enumeration_type_def
+        | NEW? type_name
+    ) ';'
+    ;
+
+// Oracle-internal enumeration form used by SYS.STANDARD, e.g. TYPE BOOLEAN IS (FALSE, TRUE).
+enumeration_type_def
+    : '(' enumeration_literal (',' enumeration_literal)* ')'
+    ;
+
+enumeration_literal
+    : identifier
+    | TRUE
+    | FALSE
     ;
 
 table_type_def
@@ -9701,6 +9806,7 @@ regular_id
     | INDICES
     | INOUT
     | INTEGER
+    | INTERFACE
     | INTERNAL
     | JSON_TRANSFORM
     | K_LETTER
@@ -9753,6 +9859,7 @@ regular_id
     | TIMESTAMP_TZ_UNCONSTRAINED
     | TIMESTAMP_UNCONSTRAINED
     | TIMEZONE
+    | TRANSFORMS
     | TRIGGER
     | UDF
     | VARCHAR
