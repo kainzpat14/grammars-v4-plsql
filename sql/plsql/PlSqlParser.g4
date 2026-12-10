@@ -777,6 +777,7 @@ package_obj_spec
     | subtype_declaration
     | cursor_declaration
     | type_declaration
+    | package_spec_selection_directive
     ;
 
 procedure_spec
@@ -6882,6 +6883,8 @@ pragma_declaration
         | DEPRECATE '(' identifier ( ',' CHAR_STRING)? ')'
         | COVERAGE '(' CHAR_STRING ')'
         | SUPPRESSES_WARNING_6009 ('(' (CHAR_STRING | id_expression) ')')?
+        | TIMESTAMP '(' CHAR_STRING ')'
+        | SUPPLEMENTAL_LOG_DATA '(' identifier ',' identifier ')'
         | UDF
     ) ';'
     ;
@@ -7079,6 +7082,18 @@ selection_directive_body
         | function_body
         | procedure_body
     )+
+    ;
+
+// Package specifications may contain conditional declarations, but only
+// declarations are legal there (no executable statements or subprogram bodies).
+package_spec_selection_directive
+    : DOLLAR_IF condition DOLLAR_THEN package_spec_selection_directive_body? (
+        DOLLAR_ELSIF condition DOLLAR_THEN package_spec_selection_directive_body?
+    )* (DOLLAR_ELSE package_spec_selection_directive_body?)? DOLLAR_END
+    ;
+
+package_spec_selection_directive_body
+    : (package_obj_spec | error_directive)+
     ;
 
 body
@@ -9311,7 +9326,10 @@ type_spec
     ;
 
 datatype
-    : native_datatype_element precision_part? (WITH LOCAL? TIME ZONE | CHARACTER SET char_set_name)?
+    : native_datatype_element precision_part? (
+        WITH LOCAL? TIME ZONE
+        | CHARACTER SET (id_expression PERCENT_CHARSET | char_set_name)
+    )?
     | INTERVAL (YEAR | DAY) ('(' expression ')')? TO (MONTH | SECOND) ('(' expression ')')?
     | JSON json_type_modifier?
     | VECTOR '(' (numeric | ASTERISK) (',' (identifier | numeric))* ')'
@@ -9752,6 +9770,8 @@ regular_id
     | DATE_FORMAT
     | CSV
     | CHARACTERSET
+    | XDB
+    | SUPPLEMENTAL_LOG_DATA
     ;
 
 non_reserved_keywords_in_18c

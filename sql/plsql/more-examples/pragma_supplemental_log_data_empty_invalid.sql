@@ -1,0 +1,3 @@
+-- PRAGMA SUPPLEMENTAL_LOG_DATA does not accept an empty argument list.
+CREATE PACKAGE p AS PROCEDURE q; PRAGMA SUPPLEMENTAL_LOG_DATA(); END;
+/

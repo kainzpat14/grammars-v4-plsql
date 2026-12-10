@@ -1,0 +1,3 @@
+-- PRAGMA SUPPLEMENTAL_LOG_DATA accepts exactly two identifier arguments.
+CREATE PACKAGE p AS PROCEDURE q; PRAGMA SUPPLEMENTAL_LOG_DATA(q, AUTO_WITH_COMMIT, extra); END;
+/
