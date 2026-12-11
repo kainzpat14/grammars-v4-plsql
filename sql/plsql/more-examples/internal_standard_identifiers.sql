@@ -1,0 +1,24 @@
+-- Oracle-valid unquoted and quoted NATURALN/DECODE declaration identifiers.
+DECLARE
+  SUBTYPE NATURALN IS NATURAL NOT NULL;
+  n NATURALN := 1;
+  FUNCTION DECODE(x NUMBER) RETURN NUMBER IS
+  BEGIN
+    RETURN x;
+  END;
+BEGIN
+  n := DECODE(1);
+END;
+/
+CREATE PACKAGE internal_identifier_pkg AS
+  SUBTYPE NATURALN IS NATURAL NOT NULL;
+  FUNCTION DECODE(x NUMBER) RETURN NUMBER;
+END internal_identifier_pkg;
+/
+CREATE PACKAGE quoted_identifier_pkg AS
+  SUBTYPE "NATURALN" IS NATURAL NOT NULL;
+  FUNCTION "DECODE"(x NUMBER) RETURN NUMBER;
+END quoted_identifier_pkg;
+/
+SELECT DECODE(1, 2, 3) FROM dual;
+/

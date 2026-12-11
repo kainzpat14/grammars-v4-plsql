@@ -206,6 +206,7 @@ BUFFER                         : 'BUFFER';
 BUFFER_CACHE                   : 'BUFFER_CACHE';
 BUFFER_POOL                    : 'BUFFER_POOL';
 BUILD                          : 'BUILD';
+BUILTIN                        : 'BUILTIN';
 BULK                           : 'BULK';
 BY                             : 'BY';
 BYPASS_RECURSIVE_CHECK         : 'BYPASS_RECURSIVE_CHECK';

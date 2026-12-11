@@ -1,0 +1,16 @@
+-- Oracle-internal TIME precision/timezone forms plus ordinary type controls.
+CREATE PACKAGE standard_time_pkg AS
+  TYPE TIME IS NEW DATE_BASE;
+  SUBTYPE TIME_BARE IS TIME;
+  SUBTYPE TIME_UNCONSTRAINED IS TIME(9);
+  SUBTYPE TIME_TZ_UNCONSTRAINED IS TIME(9) WITH TIME ZONE;
+END standard_time_pkg;
+/
+DECLARE
+  ts TIMESTAMP(9);
+  tstz TIMESTAMP(9) WITH TIME ZONE;
+  iv INTERVAL DAY(9) TO SECOND(9);
+BEGIN
+  NULL;
+END;
+/

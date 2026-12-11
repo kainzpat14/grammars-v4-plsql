@@ -6963,7 +6963,7 @@ pragma_declaration
     : PRAGMA (
         SERIALLY_REUSABLE
         | AUTONOMOUS_TRANSACTION
-        | EXCEPTION_INIT '(' exception_name ',' numeric_negative ')'
+        | EXCEPTION_INIT '(' exception_name ',' (numeric_negative | numeric) ')'
         | INLINE '(' id1 = identifier ',' expression ')'
         | RESTRICT_REFERENCES '(' (identifier | DEFAULT) (',' identifier)+ ')'
         | DEPRECATE '(' identifier ( ',' CHAR_STRING)? ')'
@@ -6972,6 +6972,7 @@ pragma_declaration
         | TIMESTAMP '(' CHAR_STRING ')'
         | SUPPLEMENTAL_LOG_DATA '(' (identifier | DEFAULT) ',' identifier ')'
         | INTERFACE '(' identifier ',' identifier ')'
+        | BUILTIN '(' CHAR_STRING ',' UNSIGNED_INTEGER ',' UNSIGNED_INTEGER ',' UNSIGNED_INTEGER ')'
         | UDF
     ) ';'
     ;
@@ -6993,14 +6994,29 @@ ref_cursor_type_def
     ;
 
 type_declaration
-    : TYPE identifier IS (
-        table_type_def
-        | varray_type_def
-        | record_type_def
-        | ref_cursor_type_def
-        | enumeration_type_def
-        | NEW? type_name
+    : TYPE identifier (
+        IS (
+            table_type_def
+            | varray_type_def
+            | record_type_def
+            | ref_cursor_type_def
+            | enumeration_type_def
+            | NEW? type_name
+        )
+        | package_object_type_def
+        | package_opaque_type_def
     ) ';'
+    ;
+
+// Oracle-internal package-local OBJECT type, e.g. SYS.STANDARD's "<ADT_1>".
+package_object_type_def
+    : (IS | AS) OBJECT ('(' object_member_spec (',' object_member_spec)* ')')?
+    ;
+
+// Oracle-internal package-local OPAQUE type, e.g. SYS.STANDARD's "<OPAQUE_1>".
+package_opaque_type_def
+    : (IS | AS) OPAQUE FIXED '(' UNSIGNED_INTEGER ')' USING LIBRARY identifier
+      '(' subprogram_spec (',' subprogram_spec)* ')'
     ;
 
 // Oracle-internal enumeration form used by SYS.STANDARD, e.g. TYPE BOOLEAN IS (FALSE, TRUE).
@@ -9522,6 +9538,7 @@ native_datatype_element
     | TIMEZONE_MINUTE
     | TIMEZONE_REGION
     | TIMEZONE_ABBR
+    | TIME
     | TIMESTAMP
     | TIMESTAMP_UNCONSTRAINED
     | TIMESTAMP_TZ_UNCONSTRAINED
@@ -9777,6 +9794,7 @@ regular_id
     | COUNTED
     | DATE
     | DECIMAL
+    | DECODE
     | DELETE
     | DEPRECATE
     | DETECTED
@@ -10496,6 +10514,7 @@ non_reserved_keywords_pre12c
     | BUFFER
     | BUFFER_POOL
     | BUILD
+    | BUILTIN
     | BULK
     | BYPASS_RECURSIVE_CHECK
     | BYPASS_UJVC
@@ -11077,6 +11096,7 @@ non_reserved_keywords_pre12c
     | NATIVE_FULL_OUTER_JOIN
     | NATIVE
     | NATURAL
+    | NATURALN
     | NAV
     | NCHAR_CS
     | NCHAR
