@@ -14,6 +14,10 @@ public abstract class PlSqlParserBase extends Parser
     /** Canonical catalog owner trusted for an unqualified STANDARD package spec. */
     private String _trustedStandardSpecOwner = null;
 
+    /** Canonical catalog identity trusted for one top-level opaque type spec. */
+    private String _trustedSysTypeOwner = null;
+    private String _trustedSysTypeName = null;
+
     // BEGIN STANDARD OPERATOR INVENTORY
     /** Bounded quoted STANDARD function names; synthetic public-inventory control. */
     private static final java.util.Set<String> STANDARD_OPERATOR_NAMES = java.util.Set.of(
@@ -49,6 +53,8 @@ public abstract class PlSqlParserBase extends Parser
     public void reset() {
         _lastUnitWasPlsql = false;
         _trustedStandardSpecOwner = null;
+        _trustedSysTypeOwner = null;
+        _trustedSysTypeName = null;
         super.reset();
     }
 
@@ -70,6 +76,37 @@ public abstract class PlSqlParserBase extends Parser
 
     public void clearTrustedStandardSpecOwner() {
         _trustedStandardSpecOwner = null;
+    }
+
+    /**
+     * Trusts exactly one catalog type identity for the current token stream.
+     * canonicalOwner must be the exact, case-sensitive value "SYS"; the
+     * canonicalName is the unquoted catalog type name (which may itself contain
+     * a double quote). Any other owner, or an empty name, clears the identity.
+     * A source name must match canonicalName, and an explicit source owner must
+     * also be SYS. Cleared by reset() (and therefore by setTokenStream).
+     */
+    public void setTrustedSysTypeIdentity(String canonicalOwner, String canonicalName) {
+        if ("SYS".equals(canonicalOwner) && canonicalName != null && !canonicalName.isEmpty()) {
+            _trustedSysTypeOwner = canonicalOwner;
+            _trustedSysTypeName = canonicalName;
+        } else {
+            _trustedSysTypeOwner = null;
+            _trustedSysTypeName = null;
+        }
+    }
+
+    public String getTrustedSysTypeOwner() {
+        return _trustedSysTypeOwner;
+    }
+
+    public String getTrustedSysTypeName() {
+        return _trustedSysTypeName;
+    }
+
+    public void clearTrustedSysTypeIdentity() {
+        _trustedSysTypeOwner = null;
+        _trustedSysTypeName = null;
     }
 
     public void setLastUnitPlsql() { _lastUnitWasPlsql = true; }
@@ -241,6 +278,51 @@ public abstract class PlSqlParserBase extends Parser
     }
 
     /**
+     * True only for a top-level CREATE TYPE specification opaque definition
+     * whose source identity matches the caller-supplied SYS catalog identity.
+     * The enclosing spec (never a type body) and explicit source owner/name are
+     * authoritative; caller metadata can only confirm, never override them.
+     */
+    public boolean isProtectedSysOpaqueType() {
+        ParserRuleContext ctx = _ctx;
+        if (ctx == null || ctx.getRuleIndex() != PlSqlParser.RULE_opaque_type_def)
+            return false;
+        ParserRuleContext definition = ctx.getParent();
+        if (definition == null || definition.getRuleIndex() != PlSqlParser.RULE_type_definition)
+            return false;
+        ParserRuleContext spec = definition.getParent();
+        if (spec == null || spec.getRuleIndex() != PlSqlParser.RULE_create_type_spec)
+            return false;
+        if (!"SYS".equals(_trustedSysTypeOwner)
+                || _trustedSysTypeName == null || _trustedSysTypeName.isEmpty())
+            return false;
+
+        Token start = definition.getStart();
+        if (start == null)
+            return false;
+        int limit = _input.index();
+        int first = nextDefaultTokenIndex(start.getTokenIndex(), limit);
+        if (first < 0)
+            return false;
+        int afterFirst = nextDefaultTokenIndex(first + 1, limit);
+        String sourceOwner = null;
+        int nameIndex = first;
+        if (afterFirst >= 0 && _input.get(afterFirst).getType() == PlSqlParser.PERIOD) {
+            int second = nextDefaultTokenIndex(afterFirst + 1, limit);
+            if (second < 0)
+                return false;
+            sourceOwner = _input.get(first).getText();
+            nameIndex = second;
+            int afterSecond = nextDefaultTokenIndex(second + 1, limit);
+            if (afterSecond >= 0 && _input.get(afterSecond).getType() == PlSqlParser.PERIOD)
+                return false;
+        }
+        if (sourceOwner != null && !isOracleName(sourceOwner, "SYS"))
+            return false;
+        return isOracleCatalogName(_input.get(nameIndex).getText(), _trustedSysTypeName);
+    }
+
+    /**
      * COLLECTION is a formal parameter name only in a routine declaration of the
      * protected package specification. It is not a general identifier.
      */
@@ -388,6 +470,20 @@ public abstract class PlSqlParserBase extends Parser
                 return i;
         }
         return -1;
+    }
+
+    /**
+     * Catalog-name comparison: unquoted source folds to upper case; a delimited
+     * source compares its decoded text exactly, including doubled quotes.
+     */
+    private static boolean isOracleCatalogName(String text, String canonicalName) {
+        if (text == null || canonicalName == null || canonicalName.isEmpty())
+            return false;
+        if (text.length() >= 2 && text.charAt(0) == '"' && text.charAt(text.length() - 1) == '"') {
+            String inner = text.substring(1, text.length() - 1);
+            return inner.replace("\"\"", "\"").equals(canonicalName);
+        }
+        return text.toUpperCase(java.util.Locale.ROOT).equals(canonicalName);
     }
 
     /** Oracle identifier comparison: unquoted names fold to upper case, quoted names do not. */

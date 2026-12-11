@@ -41,6 +41,8 @@ type PlSqlParserBase struct {
     _isVersion10 bool
     _lastUnitWasPlsql bool
     _trustedStandardSpecOwner string
+    _trustedSysTypeOwner string
+    _trustedSysTypeName string
 }
 
 var StaticConfig PlSqlParserBase
@@ -60,6 +62,8 @@ func init() {
 func (p *PlSqlParserBase) Reset() {
     p._lastUnitWasPlsql = false
     p._trustedStandardSpecOwner = ""
+    p._trustedSysTypeOwner = ""
+    p._trustedSysTypeName = ""
     stream := p.BaseParser.GetTokenStream()
     p.BaseParser.SetTokenStream(stream)
     if stream != nil {
@@ -71,6 +75,8 @@ func (p *PlSqlParserBase) Reset() {
 func (p *PlSqlParserBase) SetTokenStream(input antlr.TokenStream) {
     p._lastUnitWasPlsql = false
     p._trustedStandardSpecOwner = ""
+    p._trustedSysTypeOwner = ""
+    p._trustedSysTypeName = ""
     p.BaseParser.SetTokenStream(input)
 }
 
@@ -83,6 +89,8 @@ func (p *PlSqlParserBase) SetInputStream(input antlr.TokenStream) {
 func (p *PlSqlParserBase) reset() {
     p._lastUnitWasPlsql = false
     p._trustedStandardSpecOwner = ""
+    p._trustedSysTypeOwner = ""
+    p._trustedSysTypeName = ""
 }
 
 // SetTrustedStandardSpecOwner trusts an unqualified STANDARD package spec for
@@ -98,6 +106,33 @@ func (p *PlSqlParserBase) GetTrustedStandardSpecOwner() string {
 
 func (p *PlSqlParserBase) ClearTrustedStandardSpecOwner() {
     p._trustedStandardSpecOwner = ""
+}
+
+// SetTrustedSysTypeIdentity trusts one catalog type identity for this stream.
+// Only the exact owner "SYS" and a nonempty canonical catalog name enable the
+// opaque form. Cleared by Reset and token-stream replacement; independent of
+// the trusted STANDARD package API.
+func (p *PlSqlParserBase) SetTrustedSysTypeIdentity(canonicalOwner, canonicalName string) {
+    if canonicalOwner == "SYS" && canonicalName != "" {
+        p._trustedSysTypeOwner = canonicalOwner
+        p._trustedSysTypeName = canonicalName
+    } else {
+        p._trustedSysTypeOwner = ""
+        p._trustedSysTypeName = ""
+    }
+}
+
+func (p *PlSqlParserBase) GetTrustedSysTypeOwner() string {
+    return p._trustedSysTypeOwner
+}
+
+func (p *PlSqlParserBase) GetTrustedSysTypeName() string {
+    return p._trustedSysTypeName
+}
+
+func (p *PlSqlParserBase) ClearTrustedSysTypeIdentity() {
+    p._trustedSysTypeOwner = ""
+    p._trustedSysTypeName = ""
 }
 
 func (p *PlSqlParserBase) setLastUnitPlsql() { p._lastUnitWasPlsql = true }
@@ -270,6 +305,55 @@ func (p *PlSqlParserBase) isProtectedStandardInterfaceName() bool {
     return p.isStandardOperatorName(text) || p.isStandardInterfaceKeyword(text)
 }
 
+func (p *PlSqlParserBase) isProtectedSysOpaqueType() bool {
+    ctx := p.GetParserRuleContext()
+    if ctx == nil || ctx.GetRuleIndex() != PlSqlParserRULE_opaque_type_def {
+        return false
+    }
+    definition, ok := ctx.GetParent().(antlr.ParserRuleContext)
+    if !ok || definition.GetRuleIndex() != PlSqlParserRULE_type_definition {
+        return false
+    }
+    spec, ok := definition.GetParent().(antlr.ParserRuleContext)
+    if !ok || spec.GetRuleIndex() != PlSqlParserRULE_create_type_spec {
+        return false
+    }
+    if p._trustedSysTypeOwner != "SYS" || p._trustedSysTypeName == "" {
+        return false
+    }
+    start := definition.GetStart()
+    if start == nil {
+        return false
+    }
+    stream := p.GetTokenStream()
+    limit := stream.Index()
+    first := p.nextDefaultTokenIndex(start.GetTokenIndex(), limit)
+    if first < 0 {
+        return false
+    }
+    afterFirst := p.nextDefaultTokenIndex(first+1, limit)
+    sourceOwner := ""
+    hasOwner := false
+    nameIndex := first
+    if afterFirst >= 0 && stream.Get(afterFirst).GetTokenType() == PlSqlParserPERIOD {
+        second := p.nextDefaultTokenIndex(afterFirst+1, limit)
+        if second < 0 {
+            return false
+        }
+        sourceOwner = stream.Get(first).GetText()
+        hasOwner = true
+        nameIndex = second
+        afterSecond := p.nextDefaultTokenIndex(second+1, limit)
+        if afterSecond >= 0 && stream.Get(afterSecond).GetTokenType() == PlSqlParserPERIOD {
+            return false
+        }
+    }
+    if hasOwner && !p.isOracleName(sourceOwner, "SYS") {
+        return false
+    }
+    return p.isOracleCatalogName(stream.Get(nameIndex).GetText(), p._trustedSysTypeName)
+}
+
 func (p *PlSqlParserBase) isProtectedStandardCollectionParameter() bool {
     ctx := p.GetParserRuleContext()
     if ctx == nil || ctx.GetRuleIndex() != PlSqlParserRULE_parameter_name {
@@ -426,6 +510,17 @@ func (p *PlSqlParserBase) nextDefaultTokenIndex(from, limit int) int {
         }
     }
     return -1
+}
+
+// isOracleCatalogName folds unquoted names; delimited names are decoded exactly.
+func (p *PlSqlParserBase) isOracleCatalogName(text, canonicalName string) bool {
+    if canonicalName == "" {
+        return false
+    }
+    if len(text) >= 2 && text[0] == '"' && text[len(text)-1] == '"' {
+        return strings.ReplaceAll(text[1:len(text)-1], "\"\"", "\"") == canonicalName
+    }
+    return strings.ToUpper(text) == canonicalName
 }
 
 // isOracleName folds unquoted identifiers to upper case, quoted identifiers do not.

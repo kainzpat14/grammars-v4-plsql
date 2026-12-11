@@ -1228,7 +1228,16 @@ type_definition
         | invoker_rights_clause
         | accessible_by_clause
         | default_collation_clause
-    )* object_type_def?
+    )* (object_type_def | opaque_type_def)?
+    ;
+
+// Oracle-internal top-level opaque type specification, e.g. SYS.ANYDATA's
+// "AS OPAQUE VARYING (*) USING LIBRARY ..." form. Public member declarations
+// stay under the ordinary element_spec/subprogram_spec/type_*_spec nodes.
+// The predicate keeps this shape behind an exact caller-supplied SYS identity.
+opaque_type_def
+    : (IS | AS) OPAQUE {this.isProtectedSysOpaqueType()}? VARYING '(' ASTERISK ')' USING LIBRARY library_name
+      '(' element_spec (',' element_spec)* ')'
     ;
 
 object_type_def
@@ -1394,7 +1403,10 @@ pragma_elements
     ;
 
 type_elements_parameter
-    : parameter_name (IN OUT NOCOPY | IN OUT | OUT NOCOPY | OUT | IN)? type_spec (ASSIGN_OP constant)?
+    : parameter_name (IN OUT NOCOPY | IN OUT | OUT NOCOPY | OUT | IN)? type_spec (
+        ASSIGN_OP (constant | expression)
+        | DEFAULT expression
+    )?
     ;
 
 // Sequence DDLs

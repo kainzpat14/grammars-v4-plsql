@@ -36,6 +36,8 @@ export default class PlSqlParserBase extends antlr4.Parser {
   _isVersion12;
   _lastUnitWasPlsql;
   _trustedStandardSpecOwner;
+  _trustedSysTypeOwner;
+  _trustedSysTypeName;
 
   constructor(input) {
     super(input);
@@ -44,11 +46,15 @@ export default class PlSqlParserBase extends antlr4.Parser {
     this._isVersion12 = true;
     this._lastUnitWasPlsql = false;
     this._trustedStandardSpecOwner = null;
+    this._trustedSysTypeOwner = null;
+    this._trustedSysTypeName = null;
   }
 
   reset() {
     this._lastUnitWasPlsql = false;
     this._trustedStandardSpecOwner = null;
+    this._trustedSysTypeOwner = null;
+    this._trustedSysTypeName = null;
     super.reset();
   }
 
@@ -67,6 +73,35 @@ export default class PlSqlParserBase extends antlr4.Parser {
 
   clearTrustedStandardSpecOwner() {
     this._trustedStandardSpecOwner = null;
+  }
+
+  /**
+   * Trusts one catalog type identity for this stream. Only the exact owner
+   * "SYS" and a nonempty canonical catalog name enable the opaque form.
+   * Cleared by reset() and token-stream replacement; independent of the
+   * trusted STANDARD package API.
+   */
+  setTrustedSysTypeIdentity(canonicalOwner, canonicalName) {
+    if (canonicalOwner === "SYS" && canonicalName != null && canonicalName.length > 0) {
+      this._trustedSysTypeOwner = canonicalOwner;
+      this._trustedSysTypeName = canonicalName;
+    } else {
+      this._trustedSysTypeOwner = null;
+      this._trustedSysTypeName = null;
+    }
+  }
+
+  getTrustedSysTypeOwner() {
+    return this._trustedSysTypeOwner;
+  }
+
+  getTrustedSysTypeName() {
+    return this._trustedSysTypeName;
+  }
+
+  clearTrustedSysTypeIdentity() {
+    this._trustedSysTypeOwner = null;
+    this._trustedSysTypeName = null;
   }
 
   setLastUnitPlsql() { this._lastUnitWasPlsql = true; }
@@ -214,6 +249,45 @@ export default class PlSqlParserBase extends antlr4.Parser {
     return this.isStandardOperatorName(text) || this.isStandardInterfaceKeyword(text);
   }
 
+  isProtectedSysOpaqueType() {
+    const ctx = this._ctx;
+    if (ctx == null || ctx.ruleIndex !== PlSqlParser.RULE_opaque_type_def)
+      return false;
+    const definition = ctx.parentCtx;
+    if (definition == null || definition.ruleIndex !== PlSqlParser.RULE_type_definition)
+      return false;
+    const spec = definition.parentCtx;
+    if (spec == null || spec.ruleIndex !== PlSqlParser.RULE_create_type_spec)
+      return false;
+    if (this._trustedSysTypeOwner !== "SYS" ||
+        this._trustedSysTypeName == null || this._trustedSysTypeName.length === 0)
+      return false;
+    const start = definition.start;
+    if (start == null)
+      return false;
+    const stream = this.getTokenStream();
+    const limit = stream.index;
+    const first = this.nextDefaultTokenIndex(start.tokenIndex, limit);
+    if (first < 0)
+      return false;
+    const afterFirst = this.nextDefaultTokenIndex(first + 1, limit);
+    let sourceOwner = null;
+    let nameIndex = first;
+    if (afterFirst >= 0 && stream.get(afterFirst).type === PlSqlParser.PERIOD) {
+      const second = this.nextDefaultTokenIndex(afterFirst + 1, limit);
+      if (second < 0)
+        return false;
+      sourceOwner = stream.get(first).text;
+      nameIndex = second;
+      const afterSecond = this.nextDefaultTokenIndex(second + 1, limit);
+      if (afterSecond >= 0 && stream.get(afterSecond).type === PlSqlParser.PERIOD)
+        return false;
+    }
+    if (sourceOwner != null && !this.isOracleName(sourceOwner, "SYS"))
+      return false;
+    return this.isOracleCatalogName(stream.get(nameIndex).text, this._trustedSysTypeName);
+  }
+
   isProtectedStandardCollectionParameter() {
     const ctx = this._ctx;
     if (ctx == null || ctx.ruleIndex !== PlSqlParser.RULE_parameter_name)
@@ -342,6 +416,15 @@ export default class PlSqlParserBase extends antlr4.Parser {
         return i;
     }
     return -1;
+  }
+
+  /** Catalog names: fold unquoted; decode doubled quotes in a delimited name. */
+  isOracleCatalogName(text, canonicalName) {
+    if (text == null || canonicalName.length === 0)
+      return false;
+    if (text.length >= 2 && text.charAt(0) === '"' && text.charAt(text.length - 1) === '"')
+      return text.substring(1, text.length - 1).replace(/""/g, '"') === canonicalName;
+    return text.toUpperCase() === canonicalName;
   }
 
   /** Oracle identifier comparison: unquoted names fold to upper case, quoted names do not. */

@@ -14,6 +14,8 @@ class PlSqlParserBase : public antlr4::Parser
     bool _lastUnitWasPlsql = false;
 
     std::string _trustedStandardSpecOwner;
+    std::string _trustedSysTypeOwner;
+    std::string _trustedSysTypeName;
 
   public:
     PlSqlParserBase(antlr4::TokenStream *input) : Parser(input) { }
@@ -21,6 +23,8 @@ class PlSqlParserBase : public antlr4::Parser
     void reset() override {
         _lastUnitWasPlsql = false;
         _trustedStandardSpecOwner.clear();
+        _trustedSysTypeOwner.clear();
+        _trustedSysTypeName.clear();
         Parser::reset();
     }
 
@@ -44,12 +48,48 @@ class PlSqlParserBase : public antlr4::Parser
         _trustedStandardSpecOwner.clear();
     }
 
+    /**
+     * Trust one catalog type identity for this stream. Only the exact owner
+     * "SYS" and a nonempty canonical catalog name enable the opaque form.
+     * Cleared by reset() and token-stream replacement; independent of the
+     * trusted STANDARD package API.
+     */
+    void setTrustedSysTypeIdentity(const std::string &canonicalOwner,
+                                   const std::string &canonicalName)
+    {
+        if (canonicalOwner == "SYS" && !canonicalName.empty()) {
+            _trustedSysTypeOwner = canonicalOwner;
+            _trustedSysTypeName = canonicalName;
+        } else {
+            _trustedSysTypeOwner.clear();
+            _trustedSysTypeName.clear();
+        }
+    }
+
+    std::string getTrustedSysTypeOwner() const
+    {
+        return _trustedSysTypeOwner;
+    }
+
+    std::string getTrustedSysTypeName() const
+    {
+        return _trustedSysTypeName;
+    }
+
+    void clearTrustedSysTypeIdentity()
+    {
+        _trustedSysTypeOwner.clear();
+        _trustedSysTypeName.clear();
+    }
+
     void setLastUnitPlsql() { _lastUnitWasPlsql = true; }
     void setLastUnitSql()   { _lastUnitWasPlsql = false; }
     bool isLastUnitSql()    { return !_lastUnitWasPlsql; }
     bool isLastUnitPlsql()  { return _lastUnitWasPlsql; }
 
     bool isSolidusSeparator();
+
+    bool isProtectedSysOpaqueType();
 
     // True when the current token is the first significant token on its line.
     bool isLineStart();
@@ -124,6 +164,7 @@ class PlSqlParserBase : public antlr4::Parser
     bool isSysStandardCreatePackage(antlr4::ParserRuleContext *createPackage);
     int nextDefaultTokenIndex(int from, int limit);
     static bool isOracleName(const std::string &text, const std::string &expected);
+    static bool isOracleCatalogName(const std::string &text, const std::string &canonicalName);
     static bool isStandardOperatorName(const std::string &text);
     static bool isStandardInterfaceKeyword(const std::string &text);
 };

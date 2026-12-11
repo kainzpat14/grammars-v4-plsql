@@ -12,6 +12,8 @@ abstract class PlSqlParserBase extends Parser
 
     bool _lastUnitWasPlsql = false;
     String? _trustedStandardSpecOwner;
+    String? _trustedSysTypeOwner;
+    String? _trustedSysTypeName;
 
     // BEGIN STANDARD OPERATOR INVENTORY
     static const Set<String> _standardOperatorNames = <String>{
@@ -48,6 +50,8 @@ abstract class PlSqlParserBase extends Parser
     void reset([bool resetInput = true]) {
         _lastUnitWasPlsql = false;
         _trustedStandardSpecOwner = null;
+        _trustedSysTypeOwner = null;
+        _trustedSysTypeName = null;
         super.reset(resetInput);
     }
 
@@ -64,6 +68,31 @@ abstract class PlSqlParserBase extends Parser
 
     void clearTrustedStandardSpecOwner() {
         _trustedStandardSpecOwner = null;
+    }
+
+    /**
+     * Trusts one catalog type identity for this stream. Only the exact owner
+     * "SYS" and a nonempty canonical catalog name enable the opaque form.
+     * Cleared by reset() and token-stream replacement; independent of the
+     * trusted STANDARD package API.
+     */
+    void setTrustedSysTypeIdentity(String? canonicalOwner, String? canonicalName) {
+        if (canonicalOwner == "SYS" && canonicalName != null && canonicalName.length > 0) {
+            _trustedSysTypeOwner = canonicalOwner;
+            _trustedSysTypeName = canonicalName;
+        } else {
+            _trustedSysTypeOwner = null;
+            _trustedSysTypeName = null;
+        }
+    }
+
+    String? getTrustedSysTypeOwner() => _trustedSysTypeOwner;
+
+    String? getTrustedSysTypeName() => _trustedSysTypeName;
+
+    void clearTrustedSysTypeIdentity() {
+        _trustedSysTypeOwner = null;
+        _trustedSysTypeName = null;
     }
 
     void setLastUnitPlsql() { _lastUnitWasPlsql = true; }
@@ -212,6 +241,45 @@ abstract class PlSqlParserBase extends Parser
         return isStandardOperatorName(text) || isStandardInterfaceKeyword(text);
     }
 
+    bool isProtectedSysOpaqueType() {
+        var ctx = context;
+        if (ctx == null || ctx.ruleIndex != PlSqlParser.RULE_opaque_type_def)
+            return false;
+        var definition = ctx.parent;
+        if (definition == null || definition.ruleIndex != PlSqlParser.RULE_type_definition)
+            return false;
+        var spec = definition.parent;
+        if (spec == null || spec.ruleIndex != PlSqlParser.RULE_create_type_spec)
+            return false;
+        if (_trustedSysTypeOwner != "SYS" ||
+            _trustedSysTypeName == null || _trustedSysTypeName!.isEmpty)
+            return false;
+        var start = definition.start;
+        if (start == null)
+            return false;
+        final stream = tokenStream!;
+        final limit = stream.index;
+        final first = nextDefaultTokenIndex(start.tokenIndex, limit);
+        if (first < 0)
+            return false;
+        final afterFirst = nextDefaultTokenIndex(first + 1, limit);
+        String? sourceOwner;
+        var nameIndex = first;
+        if (afterFirst >= 0 && stream.get(afterFirst).type == PlSqlParser.TOKEN_PERIOD) {
+            final second = nextDefaultTokenIndex(afterFirst + 1, limit);
+            if (second < 0)
+                return false;
+            sourceOwner = stream.get(first).text;
+            nameIndex = second;
+            final afterSecond = nextDefaultTokenIndex(second + 1, limit);
+            if (afterSecond >= 0 && stream.get(afterSecond).type == PlSqlParser.TOKEN_PERIOD)
+                return false;
+        }
+        if (sourceOwner != null && !isOracleName(sourceOwner, "SYS"))
+            return false;
+        return isOracleCatalogName(stream.get(nameIndex).text ?? "", _trustedSysTypeName!);
+    }
+
     bool isProtectedStandardCollectionParameter() {
         var ctx = context;
         if (ctx == null || ctx.ruleIndex != PlSqlParser.RULE_parameter_name)
@@ -342,6 +410,15 @@ abstract class PlSqlParserBase extends Parser
                 return i;
         }
         return -1;
+    }
+
+    /** Catalog names: fold unquoted; decode doubled quotes in a delimited name. */
+    bool isOracleCatalogName(String text, String canonicalName) {
+        if (canonicalName.isEmpty)
+            return false;
+        if (text.length >= 2 && text.startsWith('"') && text.endsWith('"'))
+            return text.substring(1, text.length - 1).replaceAll('""', '"') == canonicalName;
+        return text.toUpperCase() == canonicalName;
     }
 
     /** Oracle identifier comparison: unquoted names fold to upper case, quoted names do not. */

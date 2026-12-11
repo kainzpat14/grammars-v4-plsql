@@ -126,6 +126,46 @@ bool PlSqlParserBase::isStandardInterfaceKeyword(const std::string &text) {
     return false;
 }
 
+bool PlSqlParserBase::isProtectedSysOpaqueType() {
+    auto *ctx = _ctx;
+    if (ctx == nullptr || ctx->getRuleIndex() != PlSqlParser::RuleOpaque_type_def)
+        return false;
+    auto *definition = dynamic_cast<antlr4::ParserRuleContext*>(ctx->parent);
+    if (definition == nullptr || definition->getRuleIndex() != PlSqlParser::RuleType_definition)
+        return false;
+    auto *spec = dynamic_cast<antlr4::ParserRuleContext*>(definition->parent);
+    if (spec == nullptr || spec->getRuleIndex() != PlSqlParser::RuleCreate_type_spec)
+        return false;
+    if (_trustedSysTypeOwner != "SYS" || _trustedSysTypeName.empty())
+        return false;
+    auto *start = definition->getStart();
+    if (start == nullptr)
+        return false;
+    auto *stream = getTokenStream();
+    int limit = stream->index();
+    int first = nextDefaultTokenIndex(start->getTokenIndex(), limit);
+    if (first < 0)
+        return false;
+    int afterFirst = nextDefaultTokenIndex(first + 1, limit);
+    std::string sourceOwner;
+    bool hasOwner = false;
+    int nameIndex = first;
+    if (afterFirst >= 0 && stream->get(afterFirst)->getType() == PlSqlParser::PERIOD) {
+        int second = nextDefaultTokenIndex(afterFirst + 1, limit);
+        if (second < 0)
+            return false;
+        sourceOwner = stream->get(first)->getText();
+        hasOwner = true;
+        nameIndex = second;
+        int afterSecond = nextDefaultTokenIndex(second + 1, limit);
+        if (afterSecond >= 0 && stream->get(afterSecond)->getType() == PlSqlParser::PERIOD)
+            return false;
+    }
+    if (hasOwner && !isOracleName(sourceOwner, "SYS"))
+        return false;
+    return isOracleCatalogName(stream->get(nameIndex)->getText(), _trustedSysTypeName);
+}
+
 bool PlSqlParserBase::isProtectedStandardCollectionParameter() {
     auto* ctx = _ctx;
     if (ctx == nullptr || ctx->getRuleIndex() != PlSqlParser::RuleParameter_name)
@@ -273,6 +313,28 @@ int PlSqlParserBase::nextDefaultTokenIndex(int from, int limit) {
             return i;
     }
     return -1;
+}
+
+bool PlSqlParserBase::isOracleCatalogName(const std::string &text, const std::string &canonicalName) {
+    if (canonicalName.empty())
+        return false;
+    if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
+        std::string inner = text.substr(1, text.size() - 2);
+        std::string decoded;
+        for (size_t i = 0; i < inner.size(); ++i) {
+            if (inner[i] == '"' && i + 1 < inner.size() && inner[i + 1] == '"') {
+                decoded.push_back('"');
+                ++i;
+            } else {
+                decoded.push_back(inner[i]);
+            }
+        }
+        return decoded == canonicalName;
+    }
+    std::string folded = text;
+    for (auto &c : folded)
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return folded == canonicalName;
 }
 
 bool PlSqlParserBase::isOracleName(const std::string &text, const std::string &expected) {

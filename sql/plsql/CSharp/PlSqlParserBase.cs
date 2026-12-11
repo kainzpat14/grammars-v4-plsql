@@ -12,6 +12,8 @@ public abstract class PlSqlParserBase : Parser
 
     private bool _lastUnitWasPlsql = false;
     private string _trustedStandardSpecOwner = null;
+    private string _trustedSysTypeOwner = null;
+    private string _trustedSysTypeName = null;
 
     // BEGIN STANDARD OPERATOR INVENTORY
     /// <summary>Bounded quoted STANDARD function names; synthetic public-inventory control.</summary>
@@ -57,6 +59,8 @@ public abstract class PlSqlParserBase : Parser
     {
         _lastUnitWasPlsql = false;
         _trustedStandardSpecOwner = null;
+        _trustedSysTypeOwner = null;
+        _trustedSysTypeName = null;
         base.Reset();
     }
 
@@ -78,6 +82,42 @@ public abstract class PlSqlParserBase : Parser
     public void ClearTrustedStandardSpecOwner()
     {
         _trustedStandardSpecOwner = null;
+    }
+
+    /// <summary>
+    /// Trusts one catalog type identity for this stream. Only the exact owner
+    /// "SYS" and a nonempty canonical catalog name enable the opaque form.
+    /// Cleared by Reset() and token-stream replacement; independent of the
+    /// trusted STANDARD package API.
+    /// </summary>
+    public void SetTrustedSysTypeIdentity(string canonicalOwner, string canonicalName)
+    {
+        if (canonicalOwner == "SYS" && canonicalName != null && canonicalName.Length > 0)
+        {
+            _trustedSysTypeOwner = canonicalOwner;
+            _trustedSysTypeName = canonicalName;
+        }
+        else
+        {
+            _trustedSysTypeOwner = null;
+            _trustedSysTypeName = null;
+        }
+    }
+
+    public string GetTrustedSysTypeOwner()
+    {
+        return _trustedSysTypeOwner;
+    }
+
+    public string GetTrustedSysTypeName()
+    {
+        return _trustedSysTypeName;
+    }
+
+    public void ClearTrustedSysTypeIdentity()
+    {
+        _trustedSysTypeOwner = null;
+        _trustedSysTypeName = null;
     }
 
     public void setLastUnitPlsql() { _lastUnitWasPlsql = true; }
@@ -237,6 +277,46 @@ public abstract class PlSqlParserBase : Parser
         return isStandardOperatorName(text) || isStandardInterfaceKeyword(text);
     }
 
+    public bool isProtectedSysOpaqueType()
+    {
+        var ctx = Context;
+        if (ctx == null || ctx.RuleIndex != PlSqlParser.RULE_opaque_type_def)
+            return false;
+        var definition = ctx.Parent as ParserRuleContext;
+        if (definition == null || definition.RuleIndex != PlSqlParser.RULE_type_definition)
+            return false;
+        var spec = definition.Parent as ParserRuleContext;
+        if (spec == null || spec.RuleIndex != PlSqlParser.RULE_create_type_spec)
+            return false;
+        if (_trustedSysTypeOwner != "SYS"
+            || _trustedSysTypeName == null || _trustedSysTypeName.Length == 0)
+            return false;
+        var start = definition.Start;
+        if (start == null)
+            return false;
+        int limit = TokenStream.Index;
+        int first = nextDefaultTokenIndex(start.TokenIndex, limit);
+        if (first < 0)
+            return false;
+        int afterFirst = nextDefaultTokenIndex(first + 1, limit);
+        string sourceOwner = null;
+        int nameIndex = first;
+        if (afterFirst >= 0 && TokenStream.Get(afterFirst).Type == PlSqlParser.PERIOD)
+        {
+            int second = nextDefaultTokenIndex(afterFirst + 1, limit);
+            if (second < 0)
+                return false;
+            sourceOwner = TokenStream.Get(first).Text;
+            nameIndex = second;
+            int afterSecond = nextDefaultTokenIndex(second + 1, limit);
+            if (afterSecond >= 0 && TokenStream.Get(afterSecond).Type == PlSqlParser.PERIOD)
+                return false;
+        }
+        if (sourceOwner != null && !isOracleName(sourceOwner, "SYS"))
+            return false;
+        return isOracleCatalogName(TokenStream.Get(nameIndex).Text, _trustedSysTypeName);
+    }
+
     public bool isProtectedStandardCollectionParameter()
     {
         var ctx = Context;
@@ -391,6 +471,15 @@ public abstract class PlSqlParserBase : Parser
     }
 
     /** Oracle identifier comparison: unquoted names fold to upper case, quoted names do not. */
+    private static bool isOracleCatalogName(string text, string canonicalName)
+    {
+        if (text == null || string.IsNullOrEmpty(canonicalName))
+            return false;
+        if (text.Length >= 2 && text[0] == '"' && text[text.Length - 1] == '"')
+            return text.Substring(1, text.Length - 2).Replace("\"\"", "\"") == canonicalName;
+        return text.ToUpperInvariant() == canonicalName;
+    }
+
     private static bool isOracleName(string text, string expected)
     {
         if (text == null || text.Length == 0)

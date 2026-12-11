@@ -37,10 +37,14 @@ class PlSqlParserBase(Parser):
         super().__init__(input, output)
         self._lastUnitWasPlsql = False
         self._trustedStandardSpecOwner = None
+        self._trustedSysTypeOwner = None
+        self._trustedSysTypeName = None
 
     def reset(self):
         self._lastUnitWasPlsql = False
         self._trustedStandardSpecOwner = None
+        self._trustedSysTypeOwner = None
+        self._trustedSysTypeName = None
         super().reset()
 
     def setTrustedStandardSpecOwner(self, canonicalOwner):
@@ -56,6 +60,30 @@ class PlSqlParserBase(Parser):
 
     def clearTrustedStandardSpecOwner(self):
         self._trustedStandardSpecOwner = None
+
+    def setTrustedSysTypeIdentity(self, canonicalOwner, canonicalName):
+        """Trust one catalog type identity for this stream.
+
+        Only the exact owner "SYS" and a nonempty canonical catalog name
+        enable the opaque form. Cleared by reset() and token-stream
+        replacement; independent of the trusted STANDARD package API.
+        """
+        if canonicalOwner == "SYS" and canonicalName is not None and len(canonicalName) > 0:
+            self._trustedSysTypeOwner = canonicalOwner
+            self._trustedSysTypeName = canonicalName
+        else:
+            self._trustedSysTypeOwner = None
+            self._trustedSysTypeName = None
+
+    def getTrustedSysTypeOwner(self):
+        return self._trustedSysTypeOwner
+
+    def getTrustedSysTypeName(self):
+        return self._trustedSysTypeName
+
+    def clearTrustedSysTypeIdentity(self):
+        self._trustedSysTypeOwner = None
+        self._trustedSysTypeName = None
 
     def setLastUnitPlsql(self):
         self._lastUnitWasPlsql = True
@@ -186,6 +214,45 @@ class PlSqlParserBase(Parser):
         return (self.isStandardOperatorName(text)
                 or self.isStandardInterfaceKeyword(text))
 
+    def isProtectedSysOpaqueType(self):
+        from PlSqlParser import PlSqlParser as _Parser
+        ctx = self._ctx
+        if ctx is None or ctx.getRuleIndex() != _Parser.RULE_opaque_type_def:
+            return False
+        definition = ctx.parentCtx
+        if definition is None or definition.getRuleIndex() != _Parser.RULE_type_definition:
+            return False
+        spec = definition.parentCtx
+        if spec is None or spec.getRuleIndex() != _Parser.RULE_create_type_spec:
+            return False
+        if (self._trustedSysTypeOwner != "SYS"
+                or self._trustedSysTypeName is None
+                or len(self._trustedSysTypeName) == 0):
+            return False
+        start = definition.start
+        if start is None:
+            return False
+        limit = self._input.index
+        first = self.nextDefaultTokenIndex(start.tokenIndex, limit)
+        if first < 0:
+            return False
+        afterFirst = self.nextDefaultTokenIndex(first + 1, limit)
+        sourceOwner = None
+        nameIndex = first
+        if afterFirst >= 0 and self._input.get(afterFirst).type == _Parser.PERIOD:
+            second = self.nextDefaultTokenIndex(afterFirst + 1, limit)
+            if second < 0:
+                return False
+            sourceOwner = self._input.get(first).text
+            nameIndex = second
+            afterSecond = self.nextDefaultTokenIndex(second + 1, limit)
+            if afterSecond >= 0 and self._input.get(afterSecond).type == _Parser.PERIOD:
+                return False
+        if sourceOwner is not None and not self.isOracleName(sourceOwner, "SYS"):
+            return False
+        return self.isOracleCatalogName(self._input.get(nameIndex).text,
+                                       self._trustedSysTypeName)
+
     def isProtectedStandardCollectionParameter(self):
         from PlSqlParser import PlSqlParser as _Parser
         ctx = self._ctx
@@ -305,6 +372,14 @@ class PlSqlParserBase(Parser):
                 return index
             index += 1
         return -1
+
+    @staticmethod
+    def isOracleCatalogName(text, canonicalName):
+        if not text or not canonicalName:
+            return False
+        if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+            return text[1:-1].replace('""', '"') == canonicalName
+        return text.upper() == canonicalName
 
     @staticmethod
     def isOracleName(text, expected):
