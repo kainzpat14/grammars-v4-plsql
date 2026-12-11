@@ -6976,10 +6976,10 @@ pragma_declaration
         | TIMESTAMP '(' CHAR_STRING ')'
         | SUPPLEMENTAL_LOG_DATA '(' (identifier | DEFAULT) ',' identifier ')'
         | INTERFACE '(' identifier ',' identifier ')'
-        | {this.isProtectedStandardSpecPragma()}? INTERFACE '(' identifier ',' (identifier | {this.isProtectedStandardOperatorName()}? CHAR_STRING) ',' DELIMITED_ID (',' UNSIGNED_INTEGER)? ')'
+        | {this.isProtectedStandardSpecPragma()}? INTERFACE '(' identifier ',' (identifier | {this.isProtectedStandardInterfaceName()}? CHAR_STRING) ',' DELIMITED_ID (',' UNSIGNED_INTEGER)? ')'
         | BUILTIN '(' (CHAR_STRING | {this.isProtectedStandardSpecPragma()}? identifier) ',' UNSIGNED_INTEGER ',' UNSIGNED_INTEGER ',' UNSIGNED_INTEGER ')'
         | FIPSFLAG '(' (CHAR_STRING | {this.isProtectedStandardSpecPragma()}? identifier) ',' UNSIGNED_INTEGER ')'
-        | {this.isProtectedStandardSpecPragma()}? NEW_NAMES '(' CHAR_STRING ',' identifier ')'
+        | {this.isProtectedStandardSpecPragma()}? NEW_NAMES '(' CHAR_STRING ',' identifier (',' identifier)* ')'
         | UDF
     ) ';'
     ;

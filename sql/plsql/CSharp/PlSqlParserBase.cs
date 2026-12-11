@@ -13,6 +13,37 @@ public abstract class PlSqlParserBase : Parser
     private bool _lastUnitWasPlsql = false;
     private string _trustedStandardSpecOwner = null;
 
+    // BEGIN STANDARD OPERATOR INVENTORY
+    /// <summary>Bounded quoted STANDARD function names; synthetic public-inventory control.</summary>
+    private static readonly string[] StandardOperatorNames =
+    {
+        "(+)", "!=", "!=ALL", "!=ANY",
+        "!=SOME", "*", "**", "+",
+        "-", "/", "<", "<=",
+        "<=ALL", "<=ANY", "<=SOME", "<ALL",
+        "<ANY", "<SOME", "=", "=ALL",
+        "=ANY", "=SOME", ">", ">=",
+        ">=ALL", ">=ANY", ">=SOME", ">ALL",
+        ">ANY", ">SOME", "IS A SET", "IS DANGLING",
+        "IS EMPTY", "IS INFINITE", "IS NAN", "IS NOT A SET",
+        "IS NOT DANGLING", "IS NOT EMPTY", "IS NOT INFINITE", "IS NOT NAN",
+        "IS NOT NULL", "IS NULL", "LIKE", "LIKE2",
+        "LIKE4", "LIKEC", "MOD", "MULTISET_EXCEPT_ALL",
+        "MULTISET_EXCEPT_DISTINCT", "MULTISET_INTERSECT_ALL", "MULTISET_INTERSECT_DISTINCT", "MULTISET_UNION_ALL",
+        "MULTISET_UNION_DISTINCT", "NOT", "NOT_LIKE", "NOT_LIKE2",
+        "NOT_LIKE4", "NOT_LIKEC", "PRIOR", "REM",
+        "REMAINDER", "SUBMULTISET", "||"
+    };
+    // END STANDARD OPERATOR INVENTORY
+
+    // BEGIN STANDARD INTERFACE INVENTORY
+    /// <summary>Bounded quoted STANDARD INTERFACE operand names.</summary>
+    private static readonly string[] StandardInterfaceKeywords =
+    {
+        "CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP"
+    };
+    // END STANDARD INTERFACE INVENTORY
+
     protected PlSqlParserBase(ITokenStream input)
         : base(input)
     {
@@ -194,6 +225,18 @@ public abstract class PlSqlParserBase : Parser
         return token != null && isStandardOperatorName(token.Text);
     }
 
+    /// <summary>INTERFACE second operand: bounded operator names plus CURRENT_* names.</summary>
+    public bool isProtectedStandardInterfaceName()
+    {
+        if (!isProtectedStandardSpecPragma())
+            return false;
+        var token = TokenStream.LT(1);
+        if (token == null)
+            return false;
+        string text = token.Text;
+        return isStandardOperatorName(text) || isStandardInterfaceKeyword(text);
+    }
+
     public bool isProtectedStandardCollectionParameter()
     {
         var ctx = Context;
@@ -320,7 +363,17 @@ public abstract class PlSqlParserBase : Parser
         if (text[0] != '\'' || text[text.Length - 1] != '\'')
             return false;
         string inner = text.Substring(1, text.Length - 2);
-        return inner == "=" || inner == "IS NULL";
+        return Array.IndexOf(StandardOperatorNames, inner) >= 0;
+    }
+
+    private static bool isStandardInterfaceKeyword(string text)
+    {
+        if (text == null || text.Length < 3)
+            return false;
+        if (text[0] != '\'' || text[text.Length - 1] != '\'')
+            return false;
+        string inner = text.Substring(1, text.Length - 2);
+        return Array.IndexOf(StandardInterfaceKeywords, inner) >= 0;
     }
 
     /** Index of the next default-channel token before {@code limit}, or -1. */

@@ -1,0 +1,4 @@
+CREATE PACKAGE demo_pkg AS
+  PRAGMA NEW_NAMES('1.0', a, b);
+END;
+/

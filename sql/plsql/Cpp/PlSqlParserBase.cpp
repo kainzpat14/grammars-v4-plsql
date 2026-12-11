@@ -101,6 +101,31 @@ bool PlSqlParserBase::isProtectedStandardOperatorName() {
     return token != nullptr && isStandardOperatorName(token->getText());
 }
 
+bool PlSqlParserBase::isProtectedStandardInterfaceName() {
+    if (!isProtectedStandardSpecPragma())
+        return false;
+    auto *token = getTokenStream()->LT(1);
+    if (token == nullptr)
+        return false;
+    std::string text = token->getText();
+    return isStandardOperatorName(text) || isStandardInterfaceKeyword(text);
+}
+
+bool PlSqlParserBase::isStandardInterfaceKeyword(const std::string &text) {
+    if (text.size() < 3 || text.front() != '\'' || text.back() != '\'')
+        return false;
+    std::string inner = text.substr(1, text.size() - 2);
+    // BEGIN STANDARD INTERFACE INVENTORY
+    static const std::string names[] = {
+        "CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP"
+    };
+    // END STANDARD INTERFACE INVENTORY
+    for (const auto &name : names)
+        if (inner == name)
+            return true;
+    return false;
+}
+
 bool PlSqlParserBase::isProtectedStandardCollectionParameter() {
     auto* ctx = _ctx;
     if (ctx == nullptr || ctx->getRuleIndex() != PlSqlParser::RuleParameter_name)
@@ -212,7 +237,30 @@ bool PlSqlParserBase::isStandardOperatorName(const std::string &text) {
     if (text.front() != '\'' || text.back() != '\'')
         return false;
     std::string inner = text.substr(1, text.size() - 2);
-    return inner == "=" || inner == "IS NULL";
+    // BEGIN STANDARD OPERATOR INVENTORY
+    static const std::string names[] = {
+        "(+)", "!=", "!=ALL", "!=ANY",
+        "!=SOME", "*", "**", "+",
+        "-", "/", "<", "<=",
+        "<=ALL", "<=ANY", "<=SOME", "<ALL",
+        "<ANY", "<SOME", "=", "=ALL",
+        "=ANY", "=SOME", ">", ">=",
+        ">=ALL", ">=ANY", ">=SOME", ">ALL",
+        ">ANY", ">SOME", "IS A SET", "IS DANGLING",
+        "IS EMPTY", "IS INFINITE", "IS NAN", "IS NOT A SET",
+        "IS NOT DANGLING", "IS NOT EMPTY", "IS NOT INFINITE", "IS NOT NAN",
+        "IS NOT NULL", "IS NULL", "LIKE", "LIKE2",
+        "LIKE4", "LIKEC", "MOD", "MULTISET_EXCEPT_ALL",
+        "MULTISET_EXCEPT_DISTINCT", "MULTISET_INTERSECT_ALL", "MULTISET_INTERSECT_DISTINCT", "MULTISET_UNION_ALL",
+        "MULTISET_UNION_DISTINCT", "NOT", "NOT_LIKE", "NOT_LIKE2",
+        "NOT_LIKE4", "NOT_LIKEC", "PRIOR", "REM",
+        "REMAINDER", "SUBMULTISET", "||"
+    };
+    // END STANDARD OPERATOR INVENTORY
+    for (const auto &name : names)
+        if (inner == name)
+            return true;
+    return false;
 }
 
 int PlSqlParserBase::nextDefaultTokenIndex(int from, int limit) {

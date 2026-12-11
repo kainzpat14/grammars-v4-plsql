@@ -1,5 +1,32 @@
 from antlr4 import *
 
+# BEGIN STANDARD OPERATOR INVENTORY
+_STANDARD_OPERATOR_NAMES = frozenset((
+    "(+)", "!=", "!=ALL", "!=ANY",
+    "!=SOME", "*", "**", "+",
+    "-", "/", "<", "<=",
+    "<=ALL", "<=ANY", "<=SOME", "<ALL",
+    "<ANY", "<SOME", "=", "=ALL",
+    "=ANY", "=SOME", ">", ">=",
+    ">=ALL", ">=ANY", ">=SOME", ">ALL",
+    ">ANY", ">SOME", "IS A SET", "IS DANGLING",
+    "IS EMPTY", "IS INFINITE", "IS NAN", "IS NOT A SET",
+    "IS NOT DANGLING", "IS NOT EMPTY", "IS NOT INFINITE", "IS NOT NAN",
+    "IS NOT NULL", "IS NULL", "LIKE", "LIKE2",
+    "LIKE4", "LIKEC", "MOD", "MULTISET_EXCEPT_ALL",
+    "MULTISET_EXCEPT_DISTINCT", "MULTISET_INTERSECT_ALL", "MULTISET_INTERSECT_DISTINCT", "MULTISET_UNION_ALL",
+    "MULTISET_UNION_DISTINCT", "NOT", "NOT_LIKE", "NOT_LIKE2",
+    "NOT_LIKE4", "NOT_LIKEC", "PRIOR", "REM",
+    "REMAINDER", "SUBMULTISET", "||"
+))
+# END STANDARD OPERATOR INVENTORY
+
+# BEGIN STANDARD INTERFACE INVENTORY
+_STANDARD_INTERFACE_KEYWORDS = frozenset((
+    "CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP"
+))
+# END STANDARD INTERFACE INVENTORY
+
 class PlSqlParserBase(Parser):
 
     _isVersion10 = False
@@ -149,6 +176,16 @@ class PlSqlParserBase(Parser):
         token = self._input.LT(1)
         return token is not None and self.isStandardOperatorName(token.text)
 
+    def isProtectedStandardInterfaceName(self):
+        if not self.isProtectedStandardSpecPragma():
+            return False
+        token = self._input.LT(1)
+        if token is None:
+            return False
+        text = token.text
+        return (self.isStandardOperatorName(text)
+                or self.isStandardInterfaceKeyword(text))
+
     def isProtectedStandardCollectionParameter(self):
         from PlSqlParser import PlSqlParser as _Parser
         ctx = self._ctx
@@ -247,7 +284,16 @@ class PlSqlParserBase(Parser):
         if text[0] != "'" or text[-1] != "'":
             return False
         inner = text[1:-1]
-        return inner == "=" or inner == "IS NULL"
+        return inner in _STANDARD_OPERATOR_NAMES
+
+    @staticmethod
+    def isStandardInterfaceKeyword(text):
+        if text is None or len(text) < 3:
+            return False
+        if text[0] != "'" or text[-1] != "'":
+            return False
+        inner = text[1:-1]
+        return inner in _STANDARD_INTERFACE_KEYWORDS
 
     def nextDefaultTokenIndex(self, start, limit):
         index = start

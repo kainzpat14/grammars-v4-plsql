@@ -1,0 +1,5 @@
+CREATE PACKAGE demo_pkg AS
+  FUNCTION demo_fn RETURN NUMBER;
+  PRAGMA INTERFACE(C,'CURRENT_DATE',"demo_symbol",1);
+END;
+/

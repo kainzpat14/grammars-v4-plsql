@@ -7,6 +7,33 @@ interface GeneratedRuleContext extends ParserRuleContext {
   ruleIndex: number;
 }
 
+// BEGIN STANDARD OPERATOR INVENTORY
+const STANDARD_OPERATOR_NAMES = new Set([
+  "(+)", "!=", "!=ALL", "!=ANY",
+  "!=SOME", "*", "**", "+",
+  "-", "/", "<", "<=",
+  "<=ALL", "<=ANY", "<=SOME", "<ALL",
+  "<ANY", "<SOME", "=", "=ALL",
+  "=ANY", "=SOME", ">", ">=",
+  ">=ALL", ">=ANY", ">=SOME", ">ALL",
+  ">ANY", ">SOME", "IS A SET", "IS DANGLING",
+  "IS EMPTY", "IS INFINITE", "IS NAN", "IS NOT A SET",
+  "IS NOT DANGLING", "IS NOT EMPTY", "IS NOT INFINITE", "IS NOT NAN",
+  "IS NOT NULL", "IS NULL", "LIKE", "LIKE2",
+  "LIKE4", "LIKEC", "MOD", "MULTISET_EXCEPT_ALL",
+  "MULTISET_EXCEPT_DISTINCT", "MULTISET_INTERSECT_ALL", "MULTISET_INTERSECT_DISTINCT", "MULTISET_UNION_ALL",
+  "MULTISET_UNION_DISTINCT", "NOT", "NOT_LIKE", "NOT_LIKE2",
+  "NOT_LIKE4", "NOT_LIKEC", "PRIOR", "REM",
+  "REMAINDER", "SUBMULTISET", "||"
+]);
+// END STANDARD OPERATOR INVENTORY
+
+// BEGIN STANDARD INTERFACE INVENTORY
+const STANDARD_INTERFACE_KEYWORDS = new Set([
+  "CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP"
+]);
+// END STANDARD INTERFACE INVENTORY
+
 export default abstract class PlSqlParserBase extends Parser {
 
   _isVersion10: boolean;
@@ -187,6 +214,16 @@ export default abstract class PlSqlParserBase extends Parser {
     return token != null && this.isStandardOperatorName(token.text);
   }
 
+  isProtectedStandardInterfaceName(): boolean {
+    if (!this.isProtectedStandardSpecPragma())
+      return false;
+    const token = this.getTokenStream().LT(1);
+    if (token == null)
+      return false;
+    const text = token.text;
+    return this.isStandardOperatorName(text) || this.isStandardInterfaceKeyword(text);
+  }
+
   isProtectedStandardCollectionParameter(): boolean {
     const ctx = this._ctx as GeneratedRuleContext | null;
     if (ctx == null || ctx.ruleIndex !== PlSqlParser.RULE_parameter_name)
@@ -293,7 +330,16 @@ export default abstract class PlSqlParserBase extends Parser {
     if (text.charAt(0) !== "'" || text.charAt(text.length - 1) !== "'")
       return false;
     const inner = text.substring(1, text.length - 1);
-    return inner === "=" || inner === "IS NULL";
+    return STANDARD_OPERATOR_NAMES.has(inner);
+  }
+
+  private isStandardInterfaceKeyword(text: string | null | undefined): boolean {
+    if (text == null || text.length < 3)
+      return false;
+    if (text.charAt(0) !== "'" || text.charAt(text.length - 1) !== "'")
+      return false;
+    const inner = text.substring(1, text.length - 1);
+    return STANDARD_INTERFACE_KEYWORDS.has(inner);
   }
 
   /** Index of the next default-channel token before {@code limit}, or -1. */

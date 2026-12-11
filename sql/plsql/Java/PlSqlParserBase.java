@@ -14,6 +14,33 @@ public abstract class PlSqlParserBase extends Parser
     /** Canonical catalog owner trusted for an unqualified STANDARD package spec. */
     private String _trustedStandardSpecOwner = null;
 
+    // BEGIN STANDARD OPERATOR INVENTORY
+    /** Bounded quoted STANDARD function names; synthetic public-inventory control. */
+    private static final java.util.Set<String> STANDARD_OPERATOR_NAMES = java.util.Set.of(
+            "(+)", "!=", "!=ALL", "!=ANY",
+            "!=SOME", "*", "**", "+",
+            "-", "/", "<", "<=",
+            "<=ALL", "<=ANY", "<=SOME", "<ALL",
+            "<ANY", "<SOME", "=", "=ALL",
+            "=ANY", "=SOME", ">", ">=",
+            ">=ALL", ">=ANY", ">=SOME", ">ALL",
+            ">ANY", ">SOME", "IS A SET", "IS DANGLING",
+            "IS EMPTY", "IS INFINITE", "IS NAN", "IS NOT A SET",
+            "IS NOT DANGLING", "IS NOT EMPTY", "IS NOT INFINITE", "IS NOT NAN",
+            "IS NOT NULL", "IS NULL", "LIKE", "LIKE2",
+            "LIKE4", "LIKEC", "MOD", "MULTISET_EXCEPT_ALL",
+            "MULTISET_EXCEPT_DISTINCT", "MULTISET_INTERSECT_ALL", "MULTISET_INTERSECT_DISTINCT", "MULTISET_UNION_ALL",
+            "MULTISET_UNION_DISTINCT", "NOT", "NOT_LIKE", "NOT_LIKE2",
+            "NOT_LIKE4", "NOT_LIKEC", "PRIOR", "REM",
+            "REMAINDER", "SUBMULTISET", "||");
+    // END STANDARD OPERATOR INVENTORY
+
+    // BEGIN STANDARD INTERFACE INVENTORY
+    /** Bounded quoted STANDARD INTERFACE operand names. */
+    private static final java.util.Set<String> STANDARD_INTERFACE_KEYWORDS = java.util.Set.of(
+            "CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP");
+    // END STANDARD INTERFACE INVENTORY
+
     public PlSqlParserBase(TokenStream input) {
         super(input);
     }
@@ -202,6 +229,17 @@ public abstract class PlSqlParserBase extends Parser
         return token != null && isStandardOperatorName(token.getText());
     }
 
+    /** INTERFACE second operand: bounded operator names plus CURRENT_* names. */
+    public boolean isProtectedStandardInterfaceName() {
+        if (!isProtectedStandardSpecPragma())
+            return false;
+        Token token = _input.LT(1);
+        if (token == null)
+            return false;
+        String text = token.getText();
+        return isStandardOperatorName(text) || isStandardInterfaceKeyword(text);
+    }
+
     /**
      * COLLECTION is a formal parameter name only in a routine declaration of the
      * protected package specification. It is not a general identifier.
@@ -327,7 +365,17 @@ public abstract class PlSqlParserBase extends Parser
         if (text.charAt(0) != '\'' || text.charAt(text.length() - 1) != '\'')
             return false;
         String inner = text.substring(1, text.length() - 1);
-        return inner.equals("=") || inner.equals("IS NULL");
+        return STANDARD_OPERATOR_NAMES.contains(inner);
+    }
+
+    /** Bounded CURRENT_* INTERFACE operand names for the protected spec. */
+    private static boolean isStandardInterfaceKeyword(String text) {
+        if (text == null || text.length() < 3)
+            return false;
+        if (text.charAt(0) != '\'' || text.charAt(text.length() - 1) != '\'')
+            return false;
+        String inner = text.substring(1, text.length() - 1);
+        return STANDARD_INTERFACE_KEYWORDS.contains(inner);
     }
 
     /** Index of the next default-channel token before {@code limit}, or -1. */

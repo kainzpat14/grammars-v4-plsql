@@ -6,6 +6,33 @@ import (
     "github.com/antlr4-go/antlr/v4"
 )
 
+// BEGIN STANDARD OPERATOR INVENTORY
+var standardOperatorNames = map[string]struct{}{
+    "(+)": {}, "!=": {}, "!=ALL": {}, "!=ANY": {},
+    "!=SOME": {}, "*": {}, "**": {}, "+": {},
+    "-": {}, "/": {}, "<": {}, "<=": {},
+    "<=ALL": {}, "<=ANY": {}, "<=SOME": {}, "<ALL": {},
+    "<ANY": {}, "<SOME": {}, "=": {}, "=ALL": {},
+    "=ANY": {}, "=SOME": {}, ">": {}, ">=": {},
+    ">=ALL": {}, ">=ANY": {}, ">=SOME": {}, ">ALL": {},
+    ">ANY": {}, ">SOME": {}, "IS A SET": {}, "IS DANGLING": {},
+    "IS EMPTY": {}, "IS INFINITE": {}, "IS NAN": {}, "IS NOT A SET": {},
+    "IS NOT DANGLING": {}, "IS NOT EMPTY": {}, "IS NOT INFINITE": {}, "IS NOT NAN": {},
+    "IS NOT NULL": {}, "IS NULL": {}, "LIKE": {}, "LIKE2": {},
+    "LIKE4": {}, "LIKEC": {}, "MOD": {}, "MULTISET_EXCEPT_ALL": {},
+    "MULTISET_EXCEPT_DISTINCT": {}, "MULTISET_INTERSECT_ALL": {}, "MULTISET_INTERSECT_DISTINCT": {}, "MULTISET_UNION_ALL": {},
+    "MULTISET_UNION_DISTINCT": {}, "NOT": {}, "NOT_LIKE": {}, "NOT_LIKE2": {},
+    "NOT_LIKE4": {}, "NOT_LIKEC": {}, "PRIOR": {}, "REM": {},
+    "REMAINDER": {}, "SUBMULTISET": {}, "||": {},
+}
+// END STANDARD OPERATOR INVENTORY
+
+// BEGIN STANDARD INTERFACE INVENTORY
+var standardInterfaceKeywords = map[string]struct{}{
+    "CURRENT_DATE": {}, "CURRENT_TIME": {}, "CURRENT_TIMESTAMP": {},
+}
+// END STANDARD INTERFACE INVENTORY
+
 // PlSqlParserBase implementation.
 type PlSqlParserBase struct {
     *antlr.BaseParser
@@ -231,6 +258,18 @@ func (p *PlSqlParserBase) isProtectedStandardOperatorName() bool {
     return token != nil && p.isStandardOperatorName(token.GetText())
 }
 
+func (p *PlSqlParserBase) isProtectedStandardInterfaceName() bool {
+    if !p.isProtectedStandardSpecPragma() {
+        return false
+    }
+    token := p.GetTokenStream().LT(1)
+    if token == nil {
+        return false
+    }
+    text := token.GetText()
+    return p.isStandardOperatorName(text) || p.isStandardInterfaceKeyword(text)
+}
+
 func (p *PlSqlParserBase) isProtectedStandardCollectionParameter() bool {
     ctx := p.GetParserRuleContext()
     if ctx == nil || ctx.GetRuleIndex() != PlSqlParserRULE_parameter_name {
@@ -358,7 +397,20 @@ func (p *PlSqlParserBase) isStandardOperatorName(text string) bool {
         return false
     }
     inner := text[1 : len(text)-1]
-    return inner == "=" || inner == "IS NULL"
+    _, ok := standardOperatorNames[inner]
+    return ok
+}
+
+func (p *PlSqlParserBase) isStandardInterfaceKeyword(text string) bool {
+    if len(text) < 3 {
+        return false
+    }
+    if text[0] != '\'' || text[len(text)-1] != '\'' {
+        return false
+    }
+    inner := text[1 : len(text)-1]
+    _, ok := standardInterfaceKeywords[inner]
+    return ok
 }
 
 // nextDefaultTokenIndex returns the next default-channel token index before

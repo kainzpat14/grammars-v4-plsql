@@ -112,6 +112,7 @@ class PlSqlParserBase : public antlr4::Parser
     bool isProtectedStandardSpecPragma();
     bool isProtectedStandardSpecRoutine();
     bool isProtectedStandardOperatorName();
+    bool isProtectedStandardInterfaceName();
     bool isProtectedStandardCollectionParameter();
 
     // Accepts only a quoted ASCII negative integer literal, e.g. '-6511'.
@@ -124,6 +125,7 @@ class PlSqlParserBase : public antlr4::Parser
     int nextDefaultTokenIndex(int from, int limit);
     static bool isOracleName(const std::string &text, const std::string &expected);
     static bool isStandardOperatorName(const std::string &text);
+    static bool isStandardInterfaceKeyword(const std::string &text);
 };
 
 #endif

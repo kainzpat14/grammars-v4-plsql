@@ -13,6 +13,33 @@ abstract class PlSqlParserBase extends Parser
     bool _lastUnitWasPlsql = false;
     String? _trustedStandardSpecOwner;
 
+    // BEGIN STANDARD OPERATOR INVENTORY
+    static const Set<String> _standardOperatorNames = <String>{
+        "(+)", "!=", "!=ALL", "!=ANY",
+        "!=SOME", "*", "**", "+",
+        "-", "/", "<", "<=",
+        "<=ALL", "<=ANY", "<=SOME", "<ALL",
+        "<ANY", "<SOME", "=", "=ALL",
+        "=ANY", "=SOME", ">", ">=",
+        ">=ALL", ">=ANY", ">=SOME", ">ALL",
+        ">ANY", ">SOME", "IS A SET", "IS DANGLING",
+        "IS EMPTY", "IS INFINITE", "IS NAN", "IS NOT A SET",
+        "IS NOT DANGLING", "IS NOT EMPTY", "IS NOT INFINITE", "IS NOT NAN",
+        "IS NOT NULL", "IS NULL", "LIKE", "LIKE2",
+        "LIKE4", "LIKEC", "MOD", "MULTISET_EXCEPT_ALL",
+        "MULTISET_EXCEPT_DISTINCT", "MULTISET_INTERSECT_ALL", "MULTISET_INTERSECT_DISTINCT", "MULTISET_UNION_ALL",
+        "MULTISET_UNION_DISTINCT", "NOT", "NOT_LIKE", "NOT_LIKE2",
+        "NOT_LIKE4", "NOT_LIKEC", "PRIOR", "REM",
+        "REMAINDER", "SUBMULTISET", "||"
+    };
+    // END STANDARD OPERATOR INVENTORY
+
+    // BEGIN STANDARD INTERFACE INVENTORY
+    static const Set<String> _standardInterfaceKeywords = <String>{
+        "CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP"
+    };
+    // END STANDARD INTERFACE INVENTORY
+
     PlSqlParserBase(TokenStream input) : super(input)
     {
     }
@@ -175,6 +202,16 @@ abstract class PlSqlParserBase extends Parser
         return token != null && isStandardOperatorName(token.text ?? "");
     }
 
+    bool isProtectedStandardInterfaceName() {
+        if (!isProtectedStandardSpecPragma())
+            return false;
+        var token = tokenStream!.LT(1);
+        if (token == null)
+            return false;
+        var text = token.text ?? "";
+        return isStandardOperatorName(text) || isStandardInterfaceKeyword(text);
+    }
+
     bool isProtectedStandardCollectionParameter() {
         var ctx = context;
         if (ctx == null || ctx.ruleIndex != PlSqlParser.RULE_parameter_name)
@@ -283,7 +320,16 @@ abstract class PlSqlParserBase extends Parser
         if (!text.startsWith("'") || !text.endsWith("'"))
             return false;
         var inner = text.substring(1, text.length - 1);
-        return inner == "=" || inner == "IS NULL";
+        return _standardOperatorNames.contains(inner);
+    }
+
+    bool isStandardInterfaceKeyword(String text) {
+        if (text.length < 3)
+            return false;
+        if (!text.startsWith("'") || !text.endsWith("'"))
+            return false;
+        var inner = text.substring(1, text.length - 1);
+        return _standardInterfaceKeywords.contains(inner);
     }
 
     /** Index of the next default-channel token before [limit], or -1. */
