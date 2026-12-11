@@ -6963,7 +6963,11 @@ pragma_declaration
     : PRAGMA (
         SERIALLY_REUSABLE
         | AUTONOMOUS_TRANSACTION
-        | EXCEPTION_INIT '(' exception_name ',' (numeric_negative | numeric) ')'
+        | EXCEPTION_INIT '(' exception_name ',' (
+            numeric_negative
+            | numeric
+            | {this.isProtectedStandardExceptionInit()}? {this.isQuotedNegativeInteger()}? CHAR_STRING
+        ) ')'
         | INLINE '(' id1 = identifier ',' expression ')'
         | RESTRICT_REFERENCES '(' (identifier | DEFAULT) (',' identifier)+ ')'
         | DEPRECATE '(' identifier ( ',' CHAR_STRING)? ')'
@@ -6973,6 +6977,7 @@ pragma_declaration
         | SUPPLEMENTAL_LOG_DATA '(' (identifier | DEFAULT) ',' identifier ')'
         | INTERFACE '(' identifier ',' identifier ')'
         | BUILTIN '(' CHAR_STRING ',' UNSIGNED_INTEGER ',' UNSIGNED_INTEGER ',' UNSIGNED_INTEGER ')'
+        | FIPSFLAG '(' CHAR_STRING ',' UNSIGNED_INTEGER ')'
         | UDF
     ) ';'
     ;
@@ -10799,6 +10804,7 @@ non_reserved_keywords_pre12c
     | FINAL
     | FINE
     | FINISH
+    | FIPSFLAG
     | FIRSTM
     | FIRST
     | FIRST_ROWS

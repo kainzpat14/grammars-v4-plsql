@@ -1,0 +1,4 @@
+CREATE PACKAGE demo_pkg AS
+  PRAGMA FIPSFLAG('DEMO_FN', -1);
+END;
+/

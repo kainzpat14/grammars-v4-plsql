@@ -1,5 +1,6 @@
 import antlr4 from 'antlr4';
 import JavaScriptLexer from './PlSqlParser.js';
+import PlSqlParser from './PlSqlParser.js';
 import PlSqlLexer from './PlSqlLexer.js';
 
 export default class PlSqlParserBase extends antlr4.Parser {
@@ -133,5 +134,106 @@ export default class PlSqlParserBase extends antlr4.Parser {
     const lt1 = this.getTokenStream().LT(1);
     const lt2 = this.getTokenStream().LT(2);
     return lt1.type !== PlSqlLexer.BULK || lt2.type !== PlSqlLexer.COLLECT;
+  }
+
+  /** Stateless check for a quoted EXCEPTION_INIT code in a SYS.STANDARD spec. */
+  isProtectedStandardExceptionInit() {
+    const ctx = this._ctx;
+    if (ctx == null || ctx.ruleIndex !== PlSqlParser.RULE_pragma_declaration)
+      return false;
+    let child = ctx;
+    let parent = ctx.parentCtx;
+    while (parent != null) {
+      const rule = parent.ruleIndex;
+      if (rule === PlSqlParser.RULE_package_obj_spec ||
+          rule === PlSqlParser.RULE_package_spec_selection_directive_body ||
+          rule === PlSqlParser.RULE_package_spec_selection_directive) {
+        child = parent;
+        parent = parent.parentCtx;
+        continue;
+      }
+      if (rule === PlSqlParser.RULE_create_package)
+        return child.ruleIndex === PlSqlParser.RULE_package_obj_spec &&
+          this.isSysStandardCreatePackage(parent);
+      return false;
+    }
+    return false;
+  }
+
+  isSysStandardCreatePackage(createPackage) {
+    const start = createPackage.start;
+    if (start == null)
+      return false;
+    const limit = this.getTokenStream().index;
+    let packageIndex = -1;
+    for (let i = this.nextDefaultTokenIndex(start.tokenIndex, limit); i >= 0; i = this.nextDefaultTokenIndex(i + 1, limit)) {
+      if (this.getTokenStream().get(i).type === PlSqlParser.PACKAGE) {
+        packageIndex = i;
+        break;
+      }
+    }
+    if (packageIndex < 0)
+      return false;
+    let nameIndex = this.nextDefaultTokenIndex(packageIndex + 1, limit);
+    if (nameIndex < 0)
+      return false;
+    if (this.getTokenStream().get(nameIndex).type === PlSqlParser.IF) {
+      nameIndex = this.nextDefaultTokenIndex(nameIndex + 1, limit);
+      if (nameIndex >= 0 && this.getTokenStream().get(nameIndex).type === PlSqlParser.NOT)
+        nameIndex = this.nextDefaultTokenIndex(nameIndex + 1, limit);
+      if (nameIndex >= 0 && this.getTokenStream().get(nameIndex).type === PlSqlParser.EXISTS)
+        nameIndex = this.nextDefaultTokenIndex(nameIndex + 1, limit);
+    }
+    if (nameIndex < 0)
+      return false;
+    const dotIndex = this.nextDefaultTokenIndex(nameIndex + 1, limit);
+    if (dotIndex < 0 || this.getTokenStream().get(dotIndex).type !== PlSqlParser.PERIOD)
+      return false;
+    const packageNameIndex = this.nextDefaultTokenIndex(dotIndex + 1, limit);
+    if (packageNameIndex < 0)
+      return false;
+    return this.isOracleName(this.getTokenStream().get(nameIndex).text, "SYS") &&
+      this.isOracleName(this.getTokenStream().get(packageNameIndex).text, "STANDARD");
+  }
+
+  /** Index of the next default-channel token before `limit`, or -1. */
+  nextDefaultTokenIndex(from, limit) {
+    for (let i = from; i < limit; i++) {
+      const token = this.getTokenStream().get(i);
+      if (token.type === antlr4.Token.EOF)
+        return -1;
+      if (token.channel === antlr4.Token.DEFAULT_CHANNEL)
+        return i;
+    }
+    return -1;
+  }
+
+  /** Oracle identifier comparison: unquoted names fold to upper case, quoted names do not. */
+  isOracleName(text, expected) {
+    if (text == null || text.length === 0)
+      return false;
+    if (text.length >= 2 && text.charAt(0) === '"' && text.charAt(text.length - 1) === '"')
+      return text.substring(1, text.length - 1) === expected;
+    return text.toUpperCase() === expected;
+  }
+
+  /** Accepts only a quoted ASCII negative integer literal, e.g. '-6511'. */
+  isQuotedNegativeInteger() {
+    const token = this.getTokenStream().LT(1);
+    const text = token == null ? null : token.text;
+    if (text == null || text.length < 4)
+      return false;
+    if (text.charAt(0) !== "'" || text.charAt(text.length - 1) !== "'")
+      return false;
+    if (text.charAt(1) !== "-")
+      return false;
+    const firstDigit = 2;
+    const end = text.length - 1;
+    for (let i = firstDigit; i < end; i++) {
+      const c = text.charCodeAt(i);
+      if (c < 48 || c > 57)
+        return false;
+    }
+    return end > firstDigit;
   }
 }

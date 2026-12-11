@@ -79,7 +79,7 @@ public abstract class PlSqlParserBase : Parser
 
     public bool isMleStatementStart()
     {
-        var token = _input.LT(1);
+        var token = TokenStream.LT(1);
         if (token == null || token.Type == TokenConstants.EOF) return true;
         if (token.Column != 0) return false;
         switch ((token.Text ?? "").ToUpperInvariant())
@@ -141,5 +141,129 @@ public abstract class PlSqlParserBase : Parser
         var lt1 = (this.InputStream as CommonTokenStream).LT(1);
         var lt2 = (this.InputStream as CommonTokenStream).LT(2);
         return lt1.Type != PlSqlParser.BULK || lt2.Type != PlSqlParser.COLLECT;
+    }
+
+    /// <summary>
+    /// Stateless context check for Oracle-internal quoted EXCEPTION_INIT codes.
+    /// The pragma must be a package specification declaration (optionally inside
+    /// a spec-level conditional-compilation branch) of schema SYS, package STANDARD.
+    /// </summary>
+    public bool isProtectedStandardExceptionInit()
+    {
+        var ctx = Context;
+        if (ctx == null || ctx.RuleIndex != PlSqlParser.RULE_pragma_declaration)
+            return false;
+        ParserRuleContext child = ctx;
+        var parent = ctx.Parent as ParserRuleContext;
+        while (parent != null)
+        {
+            int rule = parent.RuleIndex;
+            if (rule == PlSqlParser.RULE_package_obj_spec
+                || rule == PlSqlParser.RULE_package_spec_selection_directive_body
+                || rule == PlSqlParser.RULE_package_spec_selection_directive)
+            {
+                child = parent;
+                parent = parent.Parent as ParserRuleContext;
+                continue;
+            }
+            if (rule == PlSqlParser.RULE_create_package)
+                return child.RuleIndex == PlSqlParser.RULE_package_obj_spec
+                    && isSysStandardCreatePackage(parent);
+            return false;
+        }
+        return false;
+    }
+
+    private bool isSysStandardCreatePackage(ParserRuleContext createPackage)
+    {
+        var start = createPackage.Start;
+        if (start == null)
+            return false;
+        int limit = TokenStream.Index;
+
+        int packageIndex = -1;
+        for (int i = nextDefaultTokenIndex(start.TokenIndex, limit); i >= 0; i = nextDefaultTokenIndex(i + 1, limit))
+        {
+            if (TokenStream.Get(i).Type == PlSqlParser.PACKAGE)
+            {
+                packageIndex = i;
+                break;
+            }
+        }
+        if (packageIndex < 0)
+            return false;
+
+        int nameIndex = nextDefaultTokenIndex(packageIndex + 1, limit);
+        if (nameIndex < 0)
+            return false;
+        var token = TokenStream.Get(nameIndex);
+        if (token.Type == PlSqlParser.IF)
+        {
+            nameIndex = nextDefaultTokenIndex(nameIndex + 1, limit);
+            if (nameIndex >= 0 && TokenStream.Get(nameIndex).Type == PlSqlParser.NOT)
+                nameIndex = nextDefaultTokenIndex(nameIndex + 1, limit);
+            if (nameIndex >= 0 && TokenStream.Get(nameIndex).Type == PlSqlParser.EXISTS)
+                nameIndex = nextDefaultTokenIndex(nameIndex + 1, limit);
+        }
+        if (nameIndex < 0)
+            return false;
+
+        int dotIndex = nextDefaultTokenIndex(nameIndex + 1, limit);
+        if (dotIndex < 0 || TokenStream.Get(dotIndex).Type != PlSqlParser.PERIOD)
+            return false;
+        int packageNameIndex = nextDefaultTokenIndex(dotIndex + 1, limit);
+        if (packageNameIndex < 0)
+            return false;
+
+        var schema = TokenStream.Get(nameIndex);
+        var pkg = TokenStream.Get(packageNameIndex);
+        return isOracleName(schema.Text, "SYS")
+            && isOracleName(pkg.Text, "STANDARD");
+    }
+
+    /** Index of the next default-channel token before {@code limit}, or -1. */
+    private int nextDefaultTokenIndex(int from, int limit)
+    {
+        for (int i = from; i < limit; i++)
+        {
+            var token = TokenStream.Get(i);
+            if (token.Type == TokenConstants.EOF)
+                return -1;
+            if (token.Channel == TokenConstants.DefaultChannel)
+                return i;
+        }
+        return -1;
+    }
+
+    /** Oracle identifier comparison: unquoted names fold to upper case, quoted names do not. */
+    private static bool isOracleName(string text, string expected)
+    {
+        if (text == null || text.Length == 0)
+            return false;
+        if (text.Length >= 2 && text[0] == '"' && text[text.Length - 1] == '"')
+            return text.Substring(1, text.Length - 2).Equals(expected, StringComparison.Ordinal);
+        return text.ToUpperInvariant().Equals(expected, StringComparison.Ordinal);
+    }
+
+    /** Accepts only a quoted ASCII negative integer literal, e.g. '-6511'. */
+    public bool isQuotedNegativeInteger()
+    {
+        var token = TokenStream.LT(1);
+        string text = token == null ? null : token.Text;
+        if (text == null || text.Length < 4)
+            return false;
+        if (text[0] != '\'' || text[text.Length - 1] != '\'')
+            return false;
+        if (text[1] != '-')
+            return false;
+        int firstDigit = 2;
+        int end = text.Length - 1;
+        for (int i = firstDigit; i < end; i++)
+        {
+            char c = text[i];
+            if (c < '0' || c > '9')
+                return false;
+        }
+        return end > firstDigit;
     }
 }

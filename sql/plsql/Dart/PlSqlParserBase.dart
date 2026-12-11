@@ -2,6 +2,7 @@ import 'package:antlr4/antlr4.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'PlSqlLexer.dart';
+import 'PlSqlParser.dart';
 
 abstract class PlSqlParserBase extends Parser
 {
@@ -134,5 +135,106 @@ abstract class PlSqlParserBase extends Parser
         var lt1 = stream.LT(1);
         var lt2 = stream.LT(2);
         return lt1!.type != PlSqlLexer.TOKEN_BULK || lt2!.type != PlSqlLexer.TOKEN_COLLECT;
+    }
+
+    /** Stateless check for a quoted EXCEPTION_INIT code in a SYS.STANDARD spec. */
+    bool isProtectedStandardExceptionInit() {
+        var ctx = context;
+        if (ctx == null || ctx.ruleIndex != PlSqlParser.RULE_pragma_declaration)
+            return false;
+        ParserRuleContext child = ctx!;
+        var parent = ctx!.parent;
+        while (parent != null) {
+            int rule = parent.ruleIndex;
+            if (rule == PlSqlParser.RULE_package_obj_spec ||
+                rule == PlSqlParser.RULE_package_spec_selection_directive_body ||
+                rule == PlSqlParser.RULE_package_spec_selection_directive) {
+                child = parent;
+                parent = parent.parent;
+                continue;
+            }
+            if (rule == PlSqlParser.RULE_create_package)
+                return child.ruleIndex == PlSqlParser.RULE_package_obj_spec &&
+                    isSysStandardCreatePackage(parent);
+            return false;
+        }
+        return false;
+    }
+
+    bool isSysStandardCreatePackage(ParserRuleContext createPackage) {
+        var start = createPackage.start;
+        if (start == null)
+            return false;
+        final limit = tokenStream!.index;
+        int packageIndex = -1;
+        for (int i = nextDefaultTokenIndex(start.tokenIndex, limit);
+             i >= 0;
+             i = nextDefaultTokenIndex(i + 1, limit)) {
+            if (tokenStream!.get(i).type == PlSqlParser.TOKEN_PACKAGE) {
+                packageIndex = i;
+                break;
+            }
+        }
+        if (packageIndex < 0)
+            return false;
+        int nameIndex = nextDefaultTokenIndex(packageIndex + 1, limit);
+        if (nameIndex < 0)
+            return false;
+        if (tokenStream!.get(nameIndex).type == PlSqlParser.TOKEN_IF) {
+            nameIndex = nextDefaultTokenIndex(nameIndex + 1, limit);
+            if (nameIndex >= 0 && tokenStream!.get(nameIndex).type == PlSqlParser.TOKEN_NOT)
+                nameIndex = nextDefaultTokenIndex(nameIndex + 1, limit);
+            if (nameIndex >= 0 && tokenStream!.get(nameIndex).type == PlSqlParser.TOKEN_EXISTS)
+                nameIndex = nextDefaultTokenIndex(nameIndex + 1, limit);
+        }
+        if (nameIndex < 0)
+            return false;
+        int dotIndex = nextDefaultTokenIndex(nameIndex + 1, limit);
+        if (dotIndex < 0 || tokenStream!.get(dotIndex).type != PlSqlParser.TOKEN_PERIOD)
+            return false;
+        int packageNameIndex = nextDefaultTokenIndex(dotIndex + 1, limit);
+        if (packageNameIndex < 0)
+            return false;
+        return isOracleName(tokenStream!.get(nameIndex).text ?? "", "SYS") &&
+            isOracleName(tokenStream!.get(packageNameIndex).text ?? "", "STANDARD");
+    }
+
+    /** Index of the next default-channel token before [limit], or -1. */
+    int nextDefaultTokenIndex(int from, int limit) {
+        for (int i = from; i < limit; i++) {
+            var token = tokenStream!.get(i);
+            if (token.type == Token.EOF)
+                return -1;
+            if (token.channel == Token.DEFAULT_CHANNEL)
+                return i;
+        }
+        return -1;
+    }
+
+    /** Oracle identifier comparison: unquoted names fold to upper case, quoted names do not. */
+    bool isOracleName(String text, String expected) {
+        if (text.length >= 2 && text.startsWith('"') && text.endsWith('"'))
+            return text.substring(1, text.length - 1) == expected;
+        return text.toUpperCase() == expected;
+    }
+
+    /** Accepts only a quoted ASCII negative integer literal, e.g. '-6511'. */
+    bool isQuotedNegativeInteger() {
+        var token = tokenStream!.LT(1);
+        if (token == null)
+            return false;
+        var text = token.text ?? "";
+        if (text.length < 4)
+            return false;
+        if (!text.startsWith("'") || !text.endsWith("'") || text[1] != '-')
+            return false;
+        final firstDigit = 2;
+        final end = text.length - 1;
+        for (int i = firstDigit; i < end; i++) {
+            int c = text.codeUnitAt(i);
+            if (c < 48 || c > 57)
+                return false;
+        }
+        return end > firstDigit;
     }
 }

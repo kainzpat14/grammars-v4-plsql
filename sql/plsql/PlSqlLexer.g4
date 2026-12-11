@@ -667,6 +667,7 @@ FILEGROUP                      : 'FILEGROUP';
 FILESTORE                      : 'FILESTORE';
 FILESYSTEM_LIKE_LOGGING        : 'FILESYSTEM_LIKE_LOGGING';
 FILTER                         : 'FILTER';
+FIPSFLAG                       : 'FIPSFLAG';
 FINAL                          : 'FINAL';
 FINE                           : 'FINE';
 FINISH                         : 'FINISH';

@@ -82,6 +82,17 @@ class PlSqlParserBase : public antlr4::Parser
     bool isNotStartOfJoin();
 
     bool isNotBulkCollect();
+
+    // Stateless check for a quoted EXCEPTION_INIT code in a SYS.STANDARD spec.
+    bool isProtectedStandardExceptionInit();
+
+    // Accepts only a quoted ASCII negative integer literal, e.g. '-6511'.
+    bool isQuotedNegativeInteger();
+
+  private:
+    bool isSysStandardCreatePackage(antlr4::ParserRuleContext *createPackage);
+    int nextDefaultTokenIndex(int from, int limit);
+    static bool isOracleName(const std::string &text, const std::string &expected);
 };
 
 #endif

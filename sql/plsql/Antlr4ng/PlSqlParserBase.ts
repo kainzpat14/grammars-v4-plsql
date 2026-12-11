@@ -1,5 +1,6 @@
-import { Parser, TokenStream, CommonTokenStream, Token } from 'antlr4ng';
+import { Parser, TokenStream, CommonTokenStream, Token, ParserRuleContext } from 'antlr4ng';
 import { PlSqlLexer } from './PlSqlLexer.js';
+import { PlSqlParser } from './PlSqlParser.js';
 
 export abstract class PlSqlParserBase extends Parser {
 
@@ -75,7 +76,7 @@ export abstract class PlSqlParserBase extends Parser {
   }
 
   isMleStatementStart(): boolean {
-    const token = this.getTokenStream().LT(1);
+    const token = this.tokenStream.LT(1);
     if (token == null || token.type === Token.EOF) return true;
     if (token.column !== 0) return false;
     return ["CREATE", "ALTER", "DROP", "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "WITH", "BEGIN", "DECLARE", "CALL", "COMMENT", "GRANT", "REVOKE", "TRUNCATE", "EXPLAIN", "LOCK"].includes((token.text ?? "").toUpperCase());
@@ -136,6 +137,107 @@ export abstract class PlSqlParserBase extends Parser {
     const lt1 = stream.LT(1);
     const lt2 = stream.LT(2);
     return lt1!.type !== PlSqlLexer.BULK || lt2!.type !== PlSqlLexer.COLLECT;
+  }
+
+  /** Stateless check for a quoted EXCEPTION_INIT code in a SYS.STANDARD spec. */
+  isProtectedStandardExceptionInit(): boolean {
+    const ctx = this.context;
+    if (ctx == null || ctx.ruleIndex !== PlSqlParser.RULE_pragma_declaration)
+      return false;
+    let child: ParserRuleContext = ctx;
+    let parent: ParserRuleContext | null = ctx.parent;
+    while (parent != null) {
+      const rule = parent.ruleIndex;
+      if (rule === PlSqlParser.RULE_package_obj_spec ||
+          rule === PlSqlParser.RULE_package_spec_selection_directive_body ||
+          rule === PlSqlParser.RULE_package_spec_selection_directive) {
+        child = parent;
+        parent = parent.parent;
+        continue;
+      }
+      if (rule === PlSqlParser.RULE_create_package)
+        return child.ruleIndex === PlSqlParser.RULE_package_obj_spec &&
+          this.isSysStandardCreatePackage(parent);
+      return false;
+    }
+    return false;
+  }
+
+  private isSysStandardCreatePackage(createPackage: ParserRuleContext): boolean {
+    const start = createPackage.start;
+    if (start == null)
+      return false;
+    const limit = this.tokenStream.index;
+    let packageIndex = -1;
+    for (let i = this.nextDefaultTokenIndex(start.tokenIndex, limit); i >= 0; i = this.nextDefaultTokenIndex(i + 1, limit)) {
+      if (this.tokenStream.get(i).type === PlSqlParser.PACKAGE) {
+        packageIndex = i;
+        break;
+      }
+    }
+    if (packageIndex < 0)
+      return false;
+    let nameIndex = this.nextDefaultTokenIndex(packageIndex + 1, limit);
+    if (nameIndex < 0)
+      return false;
+    if (this.tokenStream.get(nameIndex).type === PlSqlParser.IF) {
+      nameIndex = this.nextDefaultTokenIndex(nameIndex + 1, limit);
+      if (nameIndex >= 0 && this.tokenStream.get(nameIndex).type === PlSqlParser.NOT)
+        nameIndex = this.nextDefaultTokenIndex(nameIndex + 1, limit);
+      if (nameIndex >= 0 && this.tokenStream.get(nameIndex).type === PlSqlParser.EXISTS)
+        nameIndex = this.nextDefaultTokenIndex(nameIndex + 1, limit);
+    }
+    if (nameIndex < 0)
+      return false;
+    const dotIndex = this.nextDefaultTokenIndex(nameIndex + 1, limit);
+    if (dotIndex < 0 || this.tokenStream.get(dotIndex).type !== PlSqlParser.PERIOD)
+      return false;
+    const packageNameIndex = this.nextDefaultTokenIndex(dotIndex + 1, limit);
+    if (packageNameIndex < 0)
+      return false;
+    return this.isOracleName(this.tokenStream.get(nameIndex).text, "SYS") &&
+      this.isOracleName(this.tokenStream.get(packageNameIndex).text, "STANDARD");
+  }
+
+  /** Index of the next default-channel token before {@code limit}, or -1. */
+  private nextDefaultTokenIndex(from: number, limit: number): number {
+    for (let i = from; i < limit; i++) {
+      const token = this.tokenStream.get(i);
+      if (token.type === Token.EOF)
+        return -1;
+      if (token.channel === Token.DEFAULT_CHANNEL)
+        return i;
+    }
+    return -1;
+  }
+
+  /** Oracle identifier comparison: unquoted names fold to upper case, quoted names do not. */
+  private isOracleName(text: string | null | undefined, expected: string): boolean {
+    if (text == null || text.length === 0)
+      return false;
+    if (text.length >= 2 && text.charAt(0) === '"' && text.charAt(text.length - 1) === '"')
+      return text.substring(1, text.length - 1) === expected;
+    return text.toUpperCase() === expected;
+  }
+
+  /** Accepts only a quoted ASCII negative integer literal, e.g. '-6511'. */
+  isQuotedNegativeInteger(): boolean {
+    const token = this.tokenStream.LT(1);
+    const text = token == null ? null : token.text;
+    if (text == null || text.length < 4)
+      return false;
+    if (text.charAt(0) !== "'" || text.charAt(text.length - 1) !== "'")
+      return false;
+    if (text.charAt(1) !== "-")
+      return false;
+    const firstDigit = 2;
+    const end = text.length - 1;
+    for (let i = firstDigit; i < end; i++) {
+      const c = text.charCodeAt(i);
+      if (c < 48 || c > 57)
+        return false;
+    }
+    return end > firstDigit;
   }
 
 }

@@ -163,3 +163,126 @@ func (p *PlSqlParserBase) isNotBulkCollect() bool {
     lt2 := stream.LT(2)
     return lt1.GetTokenType() != PlSqlParserBULK || lt2.GetTokenType() != PlSqlParserCOLLECT
 }
+
+// isProtectedStandardExceptionInit is a stateless check for a quoted
+// EXCEPTION_INIT code in a SYS.STANDARD package specification declaration.
+func (p *PlSqlParserBase) isProtectedStandardExceptionInit() bool {
+    ctx := p.GetParserRuleContext()
+    if ctx == nil || ctx.GetRuleIndex() != PlSqlParserRULE_pragma_declaration {
+        return false
+    }
+    child := ctx
+    parent := ctx.GetParent()
+    for parent != nil {
+        pc, ok := parent.(antlr.ParserRuleContext)
+        if !ok {
+            return false
+        }
+        switch pc.GetRuleIndex() {
+        case PlSqlParserRULE_package_obj_spec,
+            PlSqlParserRULE_package_spec_selection_directive_body,
+            PlSqlParserRULE_package_spec_selection_directive:
+            child = pc
+            parent = pc.GetParent()
+            continue
+        case PlSqlParserRULE_create_package:
+            return child.GetRuleIndex() == PlSqlParserRULE_package_obj_spec &&
+                p.isSysStandardCreatePackage(pc)
+        default:
+            return false
+        }
+    }
+    return false
+}
+
+func (p *PlSqlParserBase) isSysStandardCreatePackage(createPackage antlr.ParserRuleContext) bool {
+    start := createPackage.GetStart()
+    if start == nil {
+        return false
+    }
+    limit := p.GetTokenStream().Index()
+    packageIndex := -1
+    for i := p.nextDefaultTokenIndex(start.GetTokenIndex(), limit); i >= 0; i = p.nextDefaultTokenIndex(i+1, limit) {
+        if p.GetTokenStream().Get(i).GetTokenType() == PlSqlParserPACKAGE {
+            packageIndex = i
+            break
+        }
+    }
+    if packageIndex < 0 {
+        return false
+    }
+    nameIndex := p.nextDefaultTokenIndex(packageIndex+1, limit)
+    if nameIndex < 0 {
+        return false
+    }
+    if p.GetTokenStream().Get(nameIndex).GetTokenType() == PlSqlParserIF {
+        nameIndex = p.nextDefaultTokenIndex(nameIndex+1, limit)
+        if nameIndex >= 0 && p.GetTokenStream().Get(nameIndex).GetTokenType() == PlSqlParserNOT {
+            nameIndex = p.nextDefaultTokenIndex(nameIndex+1, limit)
+        }
+        if nameIndex >= 0 && p.GetTokenStream().Get(nameIndex).GetTokenType() == PlSqlParserEXISTS {
+            nameIndex = p.nextDefaultTokenIndex(nameIndex+1, limit)
+        }
+    }
+    if nameIndex < 0 {
+        return false
+    }
+    dotIndex := p.nextDefaultTokenIndex(nameIndex+1, limit)
+    if dotIndex < 0 || p.GetTokenStream().Get(dotIndex).GetTokenType() != PlSqlParserPERIOD {
+        return false
+    }
+    packageNameIndex := p.nextDefaultTokenIndex(dotIndex+1, limit)
+    if packageNameIndex < 0 {
+        return false
+    }
+    schema := p.GetTokenStream().Get(nameIndex)
+    pkg := p.GetTokenStream().Get(packageNameIndex)
+    return p.isOracleName(schema.GetText(), "SYS") &&
+        p.isOracleName(pkg.GetText(), "STANDARD")
+}
+
+// nextDefaultTokenIndex returns the next default-channel token index before
+// limit, or -1 when the header is exhausted.
+func (p *PlSqlParserBase) nextDefaultTokenIndex(from, limit int) int {
+    for i := from; i < limit; i++ {
+        token := p.GetTokenStream().Get(i)
+        if token.GetTokenType() == antlr.TokenEOF {
+            return -1
+        }
+        if token.GetChannel() == antlr.TokenDefaultChannel {
+            return i
+        }
+    }
+    return -1
+}
+
+// isOracleName folds unquoted identifiers to upper case, quoted identifiers do not.
+func (p *PlSqlParserBase) isOracleName(text, expected string) bool {
+    if len(text) >= 2 && text[0] == '"' && text[len(text)-1] == '"' {
+        return text[1:len(text)-1] == expected
+    }
+    return strings.ToUpper(text) == expected
+}
+
+// isQuotedNegativeInteger accepts only a quoted ASCII negative integer literal.
+func (p *PlSqlParserBase) isQuotedNegativeInteger() bool {
+    token := p.GetTokenStream().LT(1)
+    if token == nil {
+        return false
+    }
+    text := token.GetText()
+    if len(text) < 4 {
+        return false
+    }
+    if text[0] != '\'' || text[1] != '-' || text[len(text)-1] != '\'' {
+        return false
+    }
+    firstDigit := 2
+    end := len(text) - 1
+    for i := firstDigit; i < end; i++ {
+        if text[i] < '0' || text[i] > '9' {
+            return false
+        }
+    }
+    return end > firstDigit
+}
