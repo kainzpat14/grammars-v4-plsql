@@ -13,12 +13,35 @@ class PlSqlParserBase : public antlr4::Parser
 
     bool _lastUnitWasPlsql = false;
 
+    std::string _trustedStandardSpecOwner;
+
   public:
     PlSqlParserBase(antlr4::TokenStream *input) : Parser(input) { }
 
     void reset() override {
         _lastUnitWasPlsql = false;
+        _trustedStandardSpecOwner.clear();
         Parser::reset();
+    }
+
+    /**
+     * Trust an unqualified STANDARD package spec for the current token stream.
+     * Only the exact, case-sensitive canonical owner "SYS" enables the protected
+     * forms. Cleared by reset() (and therefore by setTokenStream).
+     */
+    void setTrustedStandardSpecOwner(const std::string &canonicalOwner)
+    {
+        _trustedStandardSpecOwner = canonicalOwner;
+    }
+
+    std::string getTrustedStandardSpecOwner() const
+    {
+        return _trustedStandardSpecOwner;
+    }
+
+    void clearTrustedStandardSpecOwner()
+    {
+        _trustedStandardSpecOwner.clear();
     }
 
     void setLastUnitPlsql() { _lastUnitWasPlsql = true; }
@@ -86,13 +109,21 @@ class PlSqlParserBase : public antlr4::Parser
     // Stateless check for a quoted EXCEPTION_INIT code in a SYS.STANDARD spec.
     bool isProtectedStandardExceptionInit();
 
+    bool isProtectedStandardSpecPragma();
+    bool isProtectedStandardSpecRoutine();
+    bool isProtectedStandardOperatorName();
+    bool isProtectedStandardCollectionParameter();
+
     // Accepts only a quoted ASCII negative integer literal, e.g. '-6511'.
     bool isQuotedNegativeInteger();
 
   private:
+    bool isProtectedStandardSpec(int expectedRule);
+    bool isInsideProtectedStandardSpec(antlr4::ParserRuleContext *ctx);
     bool isSysStandardCreatePackage(antlr4::ParserRuleContext *createPackage);
     int nextDefaultTokenIndex(int from, int limit);
     static bool isOracleName(const std::string &text, const std::string &expected);
+    static bool isStandardOperatorName(const std::string &text);
 };
 
 #endif

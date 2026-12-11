@@ -1117,6 +1117,7 @@ NESTED_TABLE_SET_SETID         : 'NESTED_TABLE_SET_SETID';
 NETWORK                        : 'NETWORK';
 NEVER                          : 'NEVER';
 NEW                            : 'NEW';
+NEW_NAMES                      : 'NEW_NAMES';
 NEWLINE_                       : 'NEWLINE';
 NEW_TIME                       : 'NEW_TIME';
 NEXT_DAY                       : 'NEXT_DAY';

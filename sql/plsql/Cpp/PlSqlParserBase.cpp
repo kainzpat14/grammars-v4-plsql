@@ -82,9 +82,65 @@ bool PlSqlParserBase::isNotBulkCollect() {
 }
 
 bool PlSqlParserBase::isProtectedStandardExceptionInit() {
-    auto* ctx = _ctx;
-    if (ctx == nullptr || ctx->getRuleIndex() != PlSqlParser::RulePragma_declaration)
+    return isProtectedStandardSpecPragma();
+}
+
+bool PlSqlParserBase::isProtectedStandardSpecPragma() {
+    return isProtectedStandardSpec(PlSqlParser::RulePragma_declaration);
+}
+
+bool PlSqlParserBase::isProtectedStandardSpecRoutine() {
+    return isProtectedStandardSpec(PlSqlParser::RuleFunction_spec)
+        || isProtectedStandardSpec(PlSqlParser::RuleProcedure_spec);
+}
+
+bool PlSqlParserBase::isProtectedStandardOperatorName() {
+    if (!isProtectedStandardSpecRoutine() && !isProtectedStandardSpecPragma())
         return false;
+    auto *token = getTokenStream()->LT(1);
+    return token != nullptr && isStandardOperatorName(token->getText());
+}
+
+bool PlSqlParserBase::isProtectedStandardCollectionParameter() {
+    auto* ctx = _ctx;
+    if (ctx == nullptr || ctx->getRuleIndex() != PlSqlParser::RuleParameter_name)
+        return false;
+    auto *parent = dynamic_cast<antlr4::ParserRuleContext*>(ctx->parent);
+    bool formal = false;
+    while (parent != nullptr) {
+        int rule = parent->getRuleIndex();
+        if (rule == PlSqlParser::RuleParameter) {
+            formal = true;
+            parent = dynamic_cast<antlr4::ParserRuleContext*>(parent->parent);
+            continue;
+        }
+        if (rule == PlSqlParser::RuleConditional_parameter_spec
+            || rule == PlSqlParser::RuleConditional_parameter_parameter_list_tail
+            || rule == PlSqlParser::RuleConditional_parameter_function_spec_tail
+            || rule == PlSqlParser::RuleConditional_parameter_procedure_spec_tail
+            || rule == PlSqlParser::RuleConditional_parameter_function_spec_tail_directive
+            || rule == PlSqlParser::RuleConditional_parameter_procedure_spec_tail_directive) {
+            if (rule == PlSqlParser::RuleConditional_parameter_spec)
+                formal = true;
+            parent = dynamic_cast<antlr4::ParserRuleContext*>(parent->parent);
+            continue;
+        }
+        if (rule == PlSqlParser::RuleFunction_spec
+            || rule == PlSqlParser::RuleProcedure_spec)
+            return formal && isInsideProtectedStandardSpec(parent);
+        return false;
+    }
+    return false;
+}
+
+bool PlSqlParserBase::isProtectedStandardSpec(int expectedRule) {
+    auto* ctx = _ctx;
+    if (ctx == nullptr || ctx->getRuleIndex() != expectedRule)
+        return false;
+    return isInsideProtectedStandardSpec(ctx);
+}
+
+bool PlSqlParserBase::isInsideProtectedStandardSpec(antlr4::ParserRuleContext *ctx) {
     antlr4::ParserRuleContext *child = ctx;
     auto *parent = dynamic_cast<antlr4::ParserRuleContext*>(ctx->parent);
     while (parent != nullptr) {
@@ -134,15 +190,29 @@ bool PlSqlParserBase::isSysStandardCreatePackage(antlr4::ParserRuleContext *crea
     if (nameIndex < 0)
         return false;
 
-    int dotIndex = nextDefaultTokenIndex(nameIndex + 1, limit);
-    if (dotIndex < 0 || stream->get(dotIndex)->getType() != PlSqlParser::PERIOD)
-        return false;
-    int packageNameIndex = nextDefaultTokenIndex(dotIndex + 1, limit);
-    if (packageNameIndex < 0)
+    int nextIndex = nextDefaultTokenIndex(nameIndex + 1, limit);
+    if (nextIndex < 0)
         return false;
 
-    return isOracleName(stream->get(nameIndex)->getText(), "SYS")
-        && isOracleName(stream->get(packageNameIndex)->getText(), "STANDARD");
+    if (stream->get(nextIndex)->getType() == PlSqlParser::PERIOD) {
+        int packageNameIndex = nextDefaultTokenIndex(nextIndex + 1, limit);
+        if (packageNameIndex < 0)
+            return false;
+        return isOracleName(stream->get(nameIndex)->getText(), "SYS")
+            && isOracleName(stream->get(packageNameIndex)->getText(), "STANDARD");
+    }
+
+    return _trustedStandardSpecOwner == "SYS"
+        && isOracleName(stream->get(nameIndex)->getText(), "STANDARD");
+}
+
+bool PlSqlParserBase::isStandardOperatorName(const std::string &text) {
+    if (text.size() < 3)
+        return false;
+    if (text.front() != '\'' || text.back() != '\'')
+        return false;
+    std::string inner = text.substr(1, text.size() - 2);
+    return inner == "=" || inner == "IS NULL";
 }
 
 int PlSqlParserBase::nextDefaultTokenIndex(int from, int limit) {

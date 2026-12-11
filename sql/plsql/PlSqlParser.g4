@@ -792,7 +792,7 @@ procedure_spec
     ;
 
 function_spec
-    : FUNCTION identifier ('(' parameter ( ',' parameter)* ')')? RETURN type_spec invoker_rights_clause? (
+    : FUNCTION (identifier | {this.isProtectedStandardOperatorName()}? CHAR_STRING) ('(' parameter ( ',' parameter)* ')')? RETURN type_spec invoker_rights_clause? (
         DETERMINISTIC
         | PIPELINED ((ROW | TABLE) POLYMORPHIC)?
         | parallel_enable_clause
@@ -801,7 +801,7 @@ function_spec
         | SHARD_ENABLE
         | accessible_by_clause
     )* (AS call_spec)? ';'
-    | FUNCTION identifier '(' (parameter ',')* conditional_parameter_spec
+    | FUNCTION (identifier | {this.isProtectedStandardOperatorName()}? CHAR_STRING) '(' (parameter ',')* conditional_parameter_spec
       conditional_parameter_function_spec_tail_directive
     ;
 
@@ -6976,8 +6976,10 @@ pragma_declaration
         | TIMESTAMP '(' CHAR_STRING ')'
         | SUPPLEMENTAL_LOG_DATA '(' (identifier | DEFAULT) ',' identifier ')'
         | INTERFACE '(' identifier ',' identifier ')'
-        | BUILTIN '(' CHAR_STRING ',' UNSIGNED_INTEGER ',' UNSIGNED_INTEGER ',' UNSIGNED_INTEGER ')'
-        | FIPSFLAG '(' CHAR_STRING ',' UNSIGNED_INTEGER ')'
+        | {this.isProtectedStandardSpecPragma()}? INTERFACE '(' identifier ',' (identifier | {this.isProtectedStandardOperatorName()}? CHAR_STRING) ',' DELIMITED_ID (',' UNSIGNED_INTEGER)? ')'
+        | BUILTIN '(' (CHAR_STRING | {this.isProtectedStandardSpecPragma()}? identifier) ',' UNSIGNED_INTEGER ',' UNSIGNED_INTEGER ',' UNSIGNED_INTEGER ')'
+        | FIPSFLAG '(' (CHAR_STRING | {this.isProtectedStandardSpecPragma()}? identifier) ',' UNSIGNED_INTEGER ')'
+        | {this.isProtectedStandardSpecPragma()}? NEW_NAMES '(' CHAR_STRING ',' identifier ')'
         | UDF
     ) ';'
     ;
@@ -9235,6 +9237,7 @@ implementation_type_name
 
 parameter_name
     : identifier
+    | COLLECTION {this.isProtectedStandardCollectionParameter()}?
     ;
 
 reference_model_name
@@ -11118,6 +11121,7 @@ non_reserved_keywords_pre12c
     | NETWORK
     | NEVER
     | NEW
+    | NEW_NAMES
     | NEW_TIME
     | NEXT_DAY
     | NEXT

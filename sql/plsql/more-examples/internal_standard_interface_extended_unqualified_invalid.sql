@@ -1,0 +1,5 @@
+CREATE PACKAGE STANDARD AS
+  FUNCTION demo_fn RETURN NUMBER;
+  PRAGMA INTERFACE(C,demo_fn,"demo_symbol",1);
+END;
+/

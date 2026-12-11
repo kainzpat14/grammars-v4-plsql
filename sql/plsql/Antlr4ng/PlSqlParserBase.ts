@@ -8,6 +8,7 @@ export abstract class PlSqlParserBase extends Parser {
   _isVersion11: boolean;
   _isVersion12: boolean;
   _lastUnitWasPlsql: boolean;
+  _trustedStandardSpecOwner: string | null;
 
   constructor(input: TokenStream) {
     super(input);
@@ -15,11 +16,30 @@ export abstract class PlSqlParserBase extends Parser {
     this._isVersion11 = true;
     this._isVersion12 = true;
     this._lastUnitWasPlsql = false;
+    this._trustedStandardSpecOwner = null;
   }
 
   reset(): void {
     this._lastUnitWasPlsql = false;
+    this._trustedStandardSpecOwner = null;
     super.reset();
+  }
+
+  /**
+   * Trusts an unqualified STANDARD package spec for the current token stream.
+   * Only the exact, case-sensitive canonical owner "SYS" enables the protected
+   * forms. Cleared by reset() (and therefore by setTokenStream).
+   */
+  setTrustedStandardSpecOwner(canonicalOwner: string | null): void {
+    this._trustedStandardSpecOwner = canonicalOwner;
+  }
+
+  getTrustedStandardSpecOwner(): string | null {
+    return this._trustedStandardSpecOwner;
+  }
+
+  clearTrustedStandardSpecOwner(): void {
+    this._trustedStandardSpecOwner = null;
   }
 
   setLastUnitPlsql(): void { this._lastUnitWasPlsql = true; }
@@ -141,9 +161,65 @@ export abstract class PlSqlParserBase extends Parser {
 
   /** Stateless check for a quoted EXCEPTION_INIT code in a SYS.STANDARD spec. */
   isProtectedStandardExceptionInit(): boolean {
-    const ctx = this.context;
-    if (ctx == null || ctx.ruleIndex !== PlSqlParser.RULE_pragma_declaration)
+    return this.isProtectedStandardSpecPragma();
+  }
+
+  isProtectedStandardSpecPragma(): boolean {
+    return this.isProtectedStandardSpec(PlSqlParser.RULE_pragma_declaration);
+  }
+
+  isProtectedStandardSpecRoutine(): boolean {
+    return this.isProtectedStandardSpec(PlSqlParser.RULE_function_spec) ||
+      this.isProtectedStandardSpec(PlSqlParser.RULE_procedure_spec);
+  }
+
+  isProtectedStandardOperatorName(): boolean {
+    if (!this.isProtectedStandardSpecRoutine() && !this.isProtectedStandardSpecPragma())
       return false;
+    const token = this.tokenStream.LT(1);
+    return token != null && this.isStandardOperatorName(token.text);
+  }
+
+  isProtectedStandardCollectionParameter(): boolean {
+    const ctx = this.context;
+    if (ctx == null || ctx.ruleIndex !== PlSqlParser.RULE_parameter_name)
+      return false;
+    let parent: ParserRuleContext | null = ctx.parent;
+    let formal = false;
+    while (parent != null) {
+      const rule = parent.ruleIndex;
+      if (rule === PlSqlParser.RULE_parameter) {
+        formal = true;
+        parent = parent.parent;
+        continue;
+      }
+      if (rule === PlSqlParser.RULE_conditional_parameter_spec ||
+          rule === PlSqlParser.RULE_conditional_parameter_parameter_list_tail ||
+          rule === PlSqlParser.RULE_conditional_parameter_function_spec_tail ||
+          rule === PlSqlParser.RULE_conditional_parameter_procedure_spec_tail ||
+          rule === PlSqlParser.RULE_conditional_parameter_function_spec_tail_directive ||
+          rule === PlSqlParser.RULE_conditional_parameter_procedure_spec_tail_directive) {
+        if (rule === PlSqlParser.RULE_conditional_parameter_spec)
+          formal = true;
+        parent = parent.parent;
+        continue;
+      }
+      if (rule === PlSqlParser.RULE_function_spec ||
+          rule === PlSqlParser.RULE_procedure_spec)
+        return formal && this.isInsideProtectedStandardSpec(parent);
+      return false;
+    }
+    return false;
+  }
+
+  private isProtectedStandardSpec(expectedRule: number): boolean {
+    const ctx = this.context;
+    if (ctx == null || ctx.ruleIndex !== expectedRule)
+      return false;
+    return this.isInsideProtectedStandardSpec(ctx);
+  }
+
+  private isInsideProtectedStandardSpec(ctx: ParserRuleContext): boolean {
     let child: ParserRuleContext = ctx;
     let parent: ParserRuleContext | null = ctx.parent;
     while (parent != null) {
@@ -189,14 +265,28 @@ export abstract class PlSqlParserBase extends Parser {
     }
     if (nameIndex < 0)
       return false;
-    const dotIndex = this.nextDefaultTokenIndex(nameIndex + 1, limit);
-    if (dotIndex < 0 || this.tokenStream.get(dotIndex).type !== PlSqlParser.PERIOD)
+    const nextIndex = this.nextDefaultTokenIndex(nameIndex + 1, limit);
+    if (nextIndex < 0)
       return false;
-    const packageNameIndex = this.nextDefaultTokenIndex(dotIndex + 1, limit);
-    if (packageNameIndex < 0)
+    const name = this.tokenStream.get(nameIndex);
+    if (this.tokenStream.get(nextIndex).type === PlSqlParser.PERIOD) {
+      const packageNameIndex = this.nextDefaultTokenIndex(nextIndex + 1, limit);
+      if (packageNameIndex < 0)
+        return false;
+      return this.isOracleName(name.text, "SYS") &&
+        this.isOracleName(this.tokenStream.get(packageNameIndex).text, "STANDARD");
+    }
+    return this._trustedStandardSpecOwner === "SYS" &&
+      this.isOracleName(name.text, "STANDARD");
+  }
+
+  private isStandardOperatorName(text: string | null | undefined): boolean {
+    if (text == null || text.length < 3)
       return false;
-    return this.isOracleName(this.tokenStream.get(nameIndex).text, "SYS") &&
-      this.isOracleName(this.tokenStream.get(packageNameIndex).text, "STANDARD");
+    if (text.charAt(0) !== "'" || text.charAt(text.length - 1) !== "'")
+      return false;
+    const inner = text.substring(1, text.length - 1);
+    return inner === "=" || inner === "IS NULL";
   }
 
   /** Index of the next default-channel token before {@code limit}, or -1. */

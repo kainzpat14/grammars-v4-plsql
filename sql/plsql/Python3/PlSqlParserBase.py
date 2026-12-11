@@ -9,10 +9,26 @@ class PlSqlParserBase(Parser):
     def __init__(self, input, output=None):
         super().__init__(input, output)
         self._lastUnitWasPlsql = False
+        self._trustedStandardSpecOwner = None
 
     def reset(self):
         self._lastUnitWasPlsql = False
+        self._trustedStandardSpecOwner = None
         super().reset()
+
+    def setTrustedStandardSpecOwner(self, canonicalOwner):
+        """Trust an unqualified STANDARD spec for this stream.
+
+        Only the exact, case-sensitive canonical owner "SYS" enables the
+        protected forms. Cleared by reset() (and therefore setTokenStream).
+        """
+        self._trustedStandardSpecOwner = canonicalOwner
+
+    def getTrustedStandardSpecOwner(self):
+        return self._trustedStandardSpecOwner
+
+    def clearTrustedStandardSpecOwner(self):
+        self._trustedStandardSpecOwner = None
 
     def setLastUnitPlsql(self):
         self._lastUnitWasPlsql = True
@@ -116,10 +132,59 @@ class PlSqlParserBase(Parser):
 
     def isProtectedStandardExceptionInit(self):
         """Stateless check for a quoted EXCEPTION_INIT code in SYS.STANDARD spec."""
+        return self.isProtectedStandardSpecPragma()
+
+    def isProtectedStandardSpecPragma(self):
+        from PlSqlParser import PlSqlParser as _Parser
+        return self.isProtectedStandardSpec(_Parser.RULE_pragma_declaration)
+
+    def isProtectedStandardSpecRoutine(self):
+        from PlSqlParser import PlSqlParser as _Parser
+        return (self.isProtectedStandardSpec(_Parser.RULE_function_spec)
+                or self.isProtectedStandardSpec(_Parser.RULE_procedure_spec))
+
+    def isProtectedStandardOperatorName(self):
+        if not self.isProtectedStandardSpecRoutine() and not self.isProtectedStandardSpecPragma():
+            return False
+        token = self._input.LT(1)
+        return token is not None and self.isStandardOperatorName(token.text)
+
+    def isProtectedStandardCollectionParameter(self):
         from PlSqlParser import PlSqlParser as _Parser
         ctx = self._ctx
-        if ctx is None or ctx.getRuleIndex() != _Parser.RULE_pragma_declaration:
+        if ctx is None or ctx.getRuleIndex() != _Parser.RULE_parameter_name:
             return False
+        parent = ctx.parentCtx
+        formal = False
+        while parent is not None:
+            rule = parent.getRuleIndex()
+            if rule == _Parser.RULE_parameter:
+                formal = True
+                parent = parent.parentCtx
+                continue
+            if rule in (_Parser.RULE_conditional_parameter_spec,
+                        _Parser.RULE_conditional_parameter_parameter_list_tail,
+                        _Parser.RULE_conditional_parameter_function_spec_tail,
+                        _Parser.RULE_conditional_parameter_procedure_spec_tail,
+                        _Parser.RULE_conditional_parameter_function_spec_tail_directive,
+                        _Parser.RULE_conditional_parameter_procedure_spec_tail_directive):
+                if rule == _Parser.RULE_conditional_parameter_spec:
+                    formal = True
+                parent = parent.parentCtx
+                continue
+            if rule in (_Parser.RULE_function_spec, _Parser.RULE_procedure_spec):
+                return formal and self.isInsideProtectedStandardSpec(parent)
+            return False
+        return False
+
+    def isProtectedStandardSpec(self, expectedRule):
+        ctx = self._ctx
+        if ctx is None or ctx.getRuleIndex() != expectedRule:
+            return False
+        return self.isInsideProtectedStandardSpec(ctx)
+
+    def isInsideProtectedStandardSpec(self, ctx):
+        from PlSqlParser import PlSqlParser as _Parser
         child = ctx
         parent = ctx.parentCtx
         while parent is not None:
@@ -162,16 +227,27 @@ class PlSqlParserBase(Parser):
                 nameIndex = self.nextDefaultTokenIndex(nameIndex + 1, limit)
         if nameIndex < 0:
             return False
-        dotIndex = self.nextDefaultTokenIndex(nameIndex + 1, limit)
-        if dotIndex < 0 or self._input.get(dotIndex).type != _Parser.PERIOD:
+        nextIndex = self.nextDefaultTokenIndex(nameIndex + 1, limit)
+        if nextIndex < 0:
             return False
-        packageNameIndex = self.nextDefaultTokenIndex(dotIndex + 1, limit)
-        if packageNameIndex < 0:
+        name = self._input.get(nameIndex)
+        if self._input.get(nextIndex).type == _Parser.PERIOD:
+            packageNameIndex = self.nextDefaultTokenIndex(nextIndex + 1, limit)
+            if packageNameIndex < 0:
+                return False
+            return (self.isOracleName(name.text, "SYS")
+                    and self.isOracleName(self._input.get(packageNameIndex).text, "STANDARD"))
+        return (self._trustedStandardSpecOwner == "SYS"
+                and self.isOracleName(name.text, "STANDARD"))
+
+    @staticmethod
+    def isStandardOperatorName(text):
+        if text is None or len(text) < 3:
             return False
-        schema = self._input.get(nameIndex)
-        pkg = self._input.get(packageNameIndex)
-        return (self.isOracleName(schema.text, "SYS")
-                and self.isOracleName(pkg.text, "STANDARD"))
+        if text[0] != "'" or text[-1] != "'":
+            return False
+        inner = text[1:-1]
+        return inner == "=" or inner == "IS NULL"
 
     def nextDefaultTokenIndex(self, start, limit):
         index = start

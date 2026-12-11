@@ -13,6 +13,7 @@ type PlSqlParserBase struct {
     _isVersion11 bool
     _isVersion10 bool
     _lastUnitWasPlsql bool
+    _trustedStandardSpecOwner string
 }
 
 var StaticConfig PlSqlParserBase
@@ -25,8 +26,51 @@ func init() {
     }
 }
 
+// Reset clears per-parse state, including the supplied standard owner, so a
+// reused parser cannot keep protected context across streams. The Go runtime's
+// BaseParser.reset is unexported, so reinstall the current stream through the
+// public API (which resets parser state) and seek it back to the start.
+func (p *PlSqlParserBase) Reset() {
+    p._lastUnitWasPlsql = false
+    p._trustedStandardSpecOwner = ""
+    stream := p.BaseParser.GetTokenStream()
+    p.BaseParser.SetTokenStream(stream)
+    if stream != nil {
+        stream.Seek(0)
+    }
+}
+
+// SetTokenStream is a lifecycle boundary: trust never survives a new stream.
+func (p *PlSqlParserBase) SetTokenStream(input antlr.TokenStream) {
+    p._lastUnitWasPlsql = false
+    p._trustedStandardSpecOwner = ""
+    p.BaseParser.SetTokenStream(input)
+}
+
+// SetInputStream routes through SetTokenStream so the embedded BaseParser
+// cannot bypass the trust boundary by receiving a new stream directly.
+func (p *PlSqlParserBase) SetInputStream(input antlr.TokenStream) {
+    p.SetTokenStream(input)
+}
+
 func (p *PlSqlParserBase) reset() {
     p._lastUnitWasPlsql = false
+    p._trustedStandardSpecOwner = ""
+}
+
+// SetTrustedStandardSpecOwner trusts an unqualified STANDARD package spec for
+// the current token stream. Only the exact, case-sensitive canonical owner
+// "SYS" enables the protected forms. An empty value means absent.
+func (p *PlSqlParserBase) SetTrustedStandardSpecOwner(canonicalOwner string) {
+    p._trustedStandardSpecOwner = canonicalOwner
+}
+
+func (p *PlSqlParserBase) GetTrustedStandardSpecOwner() string {
+    return p._trustedStandardSpecOwner
+}
+
+func (p *PlSqlParserBase) ClearTrustedStandardSpecOwner() {
+    p._trustedStandardSpecOwner = ""
 }
 
 func (p *PlSqlParserBase) setLastUnitPlsql() { p._lastUnitWasPlsql = true }
@@ -167,10 +211,72 @@ func (p *PlSqlParserBase) isNotBulkCollect() bool {
 // isProtectedStandardExceptionInit is a stateless check for a quoted
 // EXCEPTION_INIT code in a SYS.STANDARD package specification declaration.
 func (p *PlSqlParserBase) isProtectedStandardExceptionInit() bool {
-    ctx := p.GetParserRuleContext()
-    if ctx == nil || ctx.GetRuleIndex() != PlSqlParserRULE_pragma_declaration {
+    return p.isProtectedStandardSpecPragma()
+}
+
+func (p *PlSqlParserBase) isProtectedStandardSpecPragma() bool {
+    return p.isProtectedStandardSpec(PlSqlParserRULE_pragma_declaration)
+}
+
+func (p *PlSqlParserBase) isProtectedStandardSpecRoutine() bool {
+    return p.isProtectedStandardSpec(PlSqlParserRULE_function_spec) ||
+        p.isProtectedStandardSpec(PlSqlParserRULE_procedure_spec)
+}
+
+func (p *PlSqlParserBase) isProtectedStandardOperatorName() bool {
+    if !p.isProtectedStandardSpecRoutine() && !p.isProtectedStandardSpecPragma() {
         return false
     }
+    token := p.GetTokenStream().LT(1)
+    return token != nil && p.isStandardOperatorName(token.GetText())
+}
+
+func (p *PlSqlParserBase) isProtectedStandardCollectionParameter() bool {
+    ctx := p.GetParserRuleContext()
+    if ctx == nil || ctx.GetRuleIndex() != PlSqlParserRULE_parameter_name {
+        return false
+    }
+    parent := ctx.GetParent()
+    formal := false
+    for parent != nil {
+        pc, ok := parent.(antlr.ParserRuleContext)
+        if !ok {
+            return false
+        }
+        switch pc.GetRuleIndex() {
+        case PlSqlParserRULE_parameter:
+            formal = true
+            parent = pc.GetParent()
+            continue
+        case PlSqlParserRULE_conditional_parameter_spec,
+            PlSqlParserRULE_conditional_parameter_parameter_list_tail,
+            PlSqlParserRULE_conditional_parameter_function_spec_tail,
+            PlSqlParserRULE_conditional_parameter_procedure_spec_tail,
+            PlSqlParserRULE_conditional_parameter_function_spec_tail_directive,
+            PlSqlParserRULE_conditional_parameter_procedure_spec_tail_directive:
+            if pc.GetRuleIndex() == PlSqlParserRULE_conditional_parameter_spec {
+                formal = true
+            }
+            parent = pc.GetParent()
+            continue
+        case PlSqlParserRULE_function_spec, PlSqlParserRULE_procedure_spec:
+            return formal && p.isInsideProtectedStandardSpec(pc)
+        default:
+            return false
+        }
+    }
+    return false
+}
+
+func (p *PlSqlParserBase) isProtectedStandardSpec(expectedRule int) bool {
+    ctx := p.GetParserRuleContext()
+    if ctx == nil || ctx.GetRuleIndex() != expectedRule {
+        return false
+    }
+    return p.isInsideProtectedStandardSpec(ctx)
+}
+
+func (p *PlSqlParserBase) isInsideProtectedStandardSpec(ctx antlr.ParserRuleContext) bool {
     child := ctx
     parent := ctx.GetParent()
     for parent != nil {
@@ -227,18 +333,32 @@ func (p *PlSqlParserBase) isSysStandardCreatePackage(createPackage antlr.ParserR
     if nameIndex < 0 {
         return false
     }
-    dotIndex := p.nextDefaultTokenIndex(nameIndex+1, limit)
-    if dotIndex < 0 || p.GetTokenStream().Get(dotIndex).GetTokenType() != PlSqlParserPERIOD {
+    nextIndex := p.nextDefaultTokenIndex(nameIndex+1, limit)
+    if nextIndex < 0 {
         return false
     }
-    packageNameIndex := p.nextDefaultTokenIndex(dotIndex+1, limit)
-    if packageNameIndex < 0 {
+    name := p.GetTokenStream().Get(nameIndex)
+    if p.GetTokenStream().Get(nextIndex).GetTokenType() == PlSqlParserPERIOD {
+        packageNameIndex := p.nextDefaultTokenIndex(nextIndex+1, limit)
+        if packageNameIndex < 0 {
+            return false
+        }
+        return p.isOracleName(name.GetText(), "SYS") &&
+            p.isOracleName(p.GetTokenStream().Get(packageNameIndex).GetText(), "STANDARD")
+    }
+    return p._trustedStandardSpecOwner == "SYS" &&
+        p.isOracleName(name.GetText(), "STANDARD")
+}
+
+func (p *PlSqlParserBase) isStandardOperatorName(text string) bool {
+    if len(text) < 3 {
         return false
     }
-    schema := p.GetTokenStream().Get(nameIndex)
-    pkg := p.GetTokenStream().Get(packageNameIndex)
-    return p.isOracleName(schema.GetText(), "SYS") &&
-        p.isOracleName(pkg.GetText(), "STANDARD")
+    if text[0] != '\'' || text[len(text)-1] != '\'' {
+        return false
+    }
+    inner := text[1 : len(text)-1]
+    return inner == "=" || inner == "IS NULL"
 }
 
 // nextDefaultTokenIndex returns the next default-channel token index before

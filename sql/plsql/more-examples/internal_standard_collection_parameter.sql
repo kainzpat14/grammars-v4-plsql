@@ -1,0 +1,6 @@
+-- COLLECTION as a formal parameter name in the protected SYS.STANDARD spec.
+CREATE PACKAGE SYS.STANDARD AS
+  FUNCTION CARDINALITY(collection IN NUMBER) RETURN NUMBER;
+  PROCEDURE p(collection IN OUT NOCOPY NUMBER);
+END;
+/

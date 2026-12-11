@@ -11,6 +11,7 @@ abstract class PlSqlParserBase extends Parser
     bool _isVersion10 = true;
 
     bool _lastUnitWasPlsql = false;
+    String? _trustedStandardSpecOwner;
 
     PlSqlParserBase(TokenStream input) : super(input)
     {
@@ -19,7 +20,23 @@ abstract class PlSqlParserBase extends Parser
     @override
     void reset([bool resetInput = true]) {
         _lastUnitWasPlsql = false;
+        _trustedStandardSpecOwner = null;
         super.reset(resetInput);
+    }
+
+    /**
+     * Trusts an unqualified STANDARD package spec for the current token stream.
+     * Only the exact, case-sensitive canonical owner "SYS" enables the protected
+     * forms. Cleared by reset() (and therefore by setTokenStream).
+     */
+    void setTrustedStandardSpecOwner(String? canonicalOwner) {
+        _trustedStandardSpecOwner = canonicalOwner;
+    }
+
+    String? getTrustedStandardSpecOwner() => _trustedStandardSpecOwner;
+
+    void clearTrustedStandardSpecOwner() {
+        _trustedStandardSpecOwner = null;
     }
 
     void setLastUnitPlsql() { _lastUnitWasPlsql = true; }
@@ -139,11 +156,67 @@ abstract class PlSqlParserBase extends Parser
 
     /** Stateless check for a quoted EXCEPTION_INIT code in a SYS.STANDARD spec. */
     bool isProtectedStandardExceptionInit() {
-        var ctx = context;
-        if (ctx == null || ctx.ruleIndex != PlSqlParser.RULE_pragma_declaration)
+        return isProtectedStandardSpecPragma();
+    }
+
+    bool isProtectedStandardSpecPragma() {
+        return isProtectedStandardSpec(PlSqlParser.RULE_pragma_declaration);
+    }
+
+    bool isProtectedStandardSpecRoutine() {
+        return isProtectedStandardSpec(PlSqlParser.RULE_function_spec) ||
+            isProtectedStandardSpec(PlSqlParser.RULE_procedure_spec);
+    }
+
+    bool isProtectedStandardOperatorName() {
+        if (!isProtectedStandardSpecRoutine() && !isProtectedStandardSpecPragma())
             return false;
-        ParserRuleContext child = ctx!;
-        var parent = ctx!.parent;
+        var token = tokenStream!.LT(1);
+        return token != null && isStandardOperatorName(token.text ?? "");
+    }
+
+    bool isProtectedStandardCollectionParameter() {
+        var ctx = context;
+        if (ctx == null || ctx.ruleIndex != PlSqlParser.RULE_parameter_name)
+            return false;
+        var parent = ctx.parent;
+        bool formal = false;
+        while (parent != null) {
+            int rule = parent.ruleIndex;
+            if (rule == PlSqlParser.RULE_parameter) {
+                formal = true;
+                parent = parent.parent;
+                continue;
+            }
+            if (rule == PlSqlParser.RULE_conditional_parameter_spec ||
+                rule == PlSqlParser.RULE_conditional_parameter_parameter_list_tail ||
+                rule == PlSqlParser.RULE_conditional_parameter_function_spec_tail ||
+                rule == PlSqlParser.RULE_conditional_parameter_procedure_spec_tail ||
+                rule == PlSqlParser.RULE_conditional_parameter_function_spec_tail_directive ||
+                rule == PlSqlParser.RULE_conditional_parameter_procedure_spec_tail_directive) {
+                if (rule == PlSqlParser.RULE_conditional_parameter_spec)
+                    formal = true;
+                parent = parent.parent;
+                continue;
+            }
+            if (rule == PlSqlParser.RULE_function_spec ||
+                rule == PlSqlParser.RULE_procedure_spec)
+                return formal && isInsideProtectedStandardSpec(parent);
+            return false;
+        }
+        return false;
+    }
+
+    bool isProtectedStandardSpec(int expectedRule) {
+        var ctx = context;
+        if (ctx == null || ctx.ruleIndex != expectedRule)
+            return false;
+        return isInsideProtectedStandardSpec(ctx);
+    }
+
+    bool isInsideProtectedStandardSpec(ParserRuleContext ctx) {
+        ParserRuleContext child = ctx;
+        var parent = ctx.parent;
         while (parent != null) {
             int rule = parent.ruleIndex;
             if (rule == PlSqlParser.RULE_package_obj_spec ||
@@ -189,14 +262,28 @@ abstract class PlSqlParserBase extends Parser
         }
         if (nameIndex < 0)
             return false;
-        int dotIndex = nextDefaultTokenIndex(nameIndex + 1, limit);
-        if (dotIndex < 0 || tokenStream!.get(dotIndex).type != PlSqlParser.TOKEN_PERIOD)
+        int nextIndex = nextDefaultTokenIndex(nameIndex + 1, limit);
+        if (nextIndex < 0)
             return false;
-        int packageNameIndex = nextDefaultTokenIndex(dotIndex + 1, limit);
-        if (packageNameIndex < 0)
+        var name = tokenStream!.get(nameIndex);
+        if (tokenStream!.get(nextIndex).type == PlSqlParser.TOKEN_PERIOD) {
+            int packageNameIndex = nextDefaultTokenIndex(nextIndex + 1, limit);
+            if (packageNameIndex < 0)
+                return false;
+            return isOracleName(name.text ?? "", "SYS") &&
+                isOracleName(tokenStream!.get(packageNameIndex).text ?? "", "STANDARD");
+        }
+        return _trustedStandardSpecOwner == "SYS" &&
+            isOracleName(name.text ?? "", "STANDARD");
+    }
+
+    bool isStandardOperatorName(String text) {
+        if (text.length < 3)
             return false;
-        return isOracleName(tokenStream!.get(nameIndex).text ?? "", "SYS") &&
-            isOracleName(tokenStream!.get(packageNameIndex).text ?? "", "STANDARD");
+        if (!text.startsWith("'") || !text.endsWith("'"))
+            return false;
+        var inner = text.substring(1, text.length - 1);
+        return inner == "=" || inner == "IS NULL";
     }
 
     /** Index of the next default-channel token before [limit], or -1. */

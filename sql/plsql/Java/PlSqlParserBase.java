@@ -11,6 +11,9 @@ public abstract class PlSqlParserBase extends Parser
     /** True if the last script_unit was PL/SQL (bare '/' requires preceding ';'). */
     private boolean _lastUnitWasPlsql = false;
 
+    /** Canonical catalog owner trusted for an unqualified STANDARD package spec. */
+    private String _trustedStandardSpecOwner = null;
+
     public PlSqlParserBase(TokenStream input) {
         super(input);
     }
@@ -18,7 +21,28 @@ public abstract class PlSqlParserBase extends Parser
     @Override
     public void reset() {
         _lastUnitWasPlsql = false;
+        _trustedStandardSpecOwner = null;
         super.reset();
+    }
+
+    /**
+     * Trusts an unqualified STANDARD package specification for the current token
+     * stream. canonicalOwner is the catalog owner exactly as stored for the
+     * source object: uppercase, unquoted, no surrounding whitespace. Only the
+     * exact, case-sensitive value "SYS" enables the protected extensions.
+     * Null or any other value disables them. The value is cleared by reset()
+     * (and therefore by setTokenStream), so set it after those calls.
+     */
+    public void setTrustedStandardSpecOwner(String canonicalOwner) {
+        _trustedStandardSpecOwner = canonicalOwner;
+    }
+
+    public String getTrustedStandardSpecOwner() {
+        return _trustedStandardSpecOwner;
+    }
+
+    public void clearTrustedStandardSpecOwner() {
+        _trustedStandardSpecOwner = null;
     }
 
     public void setLastUnitPlsql() { _lastUnitWasPlsql = true; }
@@ -156,9 +180,77 @@ public abstract class PlSqlParserBase extends Parser
      * a spec-level conditional-compilation branch) of schema SYS, package STANDARD.
      */
     public boolean isProtectedStandardExceptionInit() {
-        ParserRuleContext ctx = _ctx;
-        if (ctx == null || ctx.getRuleIndex() != PlSqlParser.RULE_pragma_declaration)
+        return isProtectedStandardSpecPragma();
+    }
+
+    /** True in a pragma declaration inside the protected standard package spec. */
+    public boolean isProtectedStandardSpecPragma() {
+        return isProtectedStandardSpec(PlSqlParser.RULE_pragma_declaration);
+    }
+
+    /** True in a routine spec inside the protected standard package spec. */
+    public boolean isProtectedStandardSpecRoutine() {
+        return isProtectedStandardSpec(PlSqlParser.RULE_function_spec)
+                || isProtectedStandardSpec(PlSqlParser.RULE_procedure_spec);
+    }
+
+    /** Bounded internal operator names, accepted only in the protected spec. */
+    public boolean isProtectedStandardOperatorName() {
+        if (!isProtectedStandardSpecRoutine() && !isProtectedStandardSpecPragma())
             return false;
+        Token token = _input.LT(1);
+        return token != null && isStandardOperatorName(token.getText());
+    }
+
+    /**
+     * COLLECTION is a formal parameter name only in a routine declaration of the
+     * protected package specification. It is not a general identifier.
+     */
+    public boolean isProtectedStandardCollectionParameter() {
+        ParserRuleContext ctx = _ctx;
+        if (ctx == null || ctx.getRuleIndex() != PlSqlParser.RULE_parameter_name)
+            return false;
+        ParserRuleContext parent = ctx.getParent();
+        boolean formal = false;
+        while (parent != null) {
+            int rule = parent.getRuleIndex();
+            if (rule == PlSqlParser.RULE_parameter) {
+                formal = true;
+                parent = parent.getParent();
+                continue;
+            }
+            if (rule == PlSqlParser.RULE_conditional_parameter_spec
+                    || rule == PlSqlParser.RULE_conditional_parameter_parameter_list_tail
+                    || rule == PlSqlParser.RULE_conditional_parameter_function_spec_tail
+                    || rule == PlSqlParser.RULE_conditional_parameter_procedure_spec_tail
+                    || rule == PlSqlParser.RULE_conditional_parameter_function_spec_tail_directive
+                    || rule == PlSqlParser.RULE_conditional_parameter_procedure_spec_tail_directive) {
+                if (rule == PlSqlParser.RULE_conditional_parameter_spec)
+                    formal = true;
+                parent = parent.getParent();
+                continue;
+            }
+            if (rule == PlSqlParser.RULE_function_spec
+                    || rule == PlSqlParser.RULE_procedure_spec) {
+                return formal && isInsideProtectedStandardSpec(parent);
+            }
+            return false;
+        }
+        return false;
+    }
+
+    private boolean isProtectedStandardSpec(int expectedRule) {
+        ParserRuleContext ctx = _ctx;
+        if (ctx == null || ctx.getRuleIndex() != expectedRule)
+            return false;
+        return isInsideProtectedStandardSpec(ctx);
+    }
+
+    /**
+     * Walks ancestor rule contexts (never parse-tree children) to the enclosing
+     * package specification element and validates the CREATE PACKAGE header.
+     */
+    private boolean isInsideProtectedStandardSpec(ParserRuleContext ctx) {
         ParserRuleContext child = ctx;
         ParserRuleContext parent = ctx.getParent();
         while (parent != null) {
@@ -209,17 +301,33 @@ public abstract class PlSqlParserBase extends Parser
         if (nameIndex < 0)
             return false;
 
-        int dotIndex = nextDefaultTokenIndex(nameIndex + 1, limit);
-        if (dotIndex < 0 || _input.get(dotIndex).getType() != PlSqlParser.PERIOD)
+        int nextIndex = nextDefaultTokenIndex(nameIndex + 1, limit);
+        if (nextIndex < 0)
             return false;
-        int packageNameIndex = nextDefaultTokenIndex(dotIndex + 1, limit);
-        if (packageNameIndex < 0)
-            return false;
+        Token name = _input.get(nameIndex);
 
-        Token schema = _input.get(nameIndex);
-        Token pkg = _input.get(packageNameIndex);
-        return isOracleName(schema.getText(), "SYS")
-                && isOracleName(pkg.getText(), "STANDARD");
+        if (_input.get(nextIndex).getType() == PlSqlParser.PERIOD) {
+            // An explicit source owner is authoritative and is never overridden.
+            int packageNameIndex = nextDefaultTokenIndex(nextIndex + 1, limit);
+            if (packageNameIndex < 0)
+                return false;
+            return isOracleName(name.getText(), "SYS")
+                    && isOracleName(_input.get(packageNameIndex).getText(), "STANDARD");
+        }
+
+        // Unqualified source: only the caller-supplied canonical SYS owner enables it.
+        return "SYS".equals(_trustedStandardSpecOwner)
+                && isOracleName(name.getText(), "STANDARD");
+    }
+
+    /** Bounded operator names reported for the protected package specification. */
+    private static boolean isStandardOperatorName(String text) {
+        if (text == null || text.length() < 3)
+            return false;
+        if (text.charAt(0) != '\'' || text.charAt(text.length() - 1) != '\'')
+            return false;
+        String inner = text.substring(1, text.length() - 1);
+        return inner.equals("=") || inner.equals("IS NULL");
     }
 
     /** Index of the next default-channel token before {@code limit}, or -1. */

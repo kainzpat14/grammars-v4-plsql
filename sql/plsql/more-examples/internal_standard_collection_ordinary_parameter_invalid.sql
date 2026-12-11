@@ -1,0 +1,4 @@
+CREATE PACKAGE demo_pkg AS
+  FUNCTION f(collection IN NUMBER) RETURN NUMBER;
+END;
+/
