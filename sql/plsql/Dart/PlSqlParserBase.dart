@@ -137,7 +137,7 @@ abstract class PlSqlParserBase extends Parser
     }
 
     bool isMleStatementStart() {
-        final token = _input.LT(1);
+        final token = tokenStream!.LT(1);
         if (token == null || token.type == Token.EOF) return true;
         if (token.column != 0) return false;
         return ["CREATE", "ALTER", "DROP", "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "WITH", "BEGIN", "DECLARE", "CALL", "COMMENT", "GRANT", "REVOKE", "TRUNCATE", "EXPLAIN", "LOCK"].contains((token.text ?? "").toUpperCase());
@@ -426,6 +426,105 @@ abstract class PlSqlParserBase extends Parser
         if (text.length >= 2 && text.startsWith('"') && text.endsWith('"'))
             return text.substring(1, text.length - 1) == expected;
         return text.toUpperCase() == expected;
+    }
+
+    /**
+     * True for a symbolic character length bound in a scalar PL/SQL
+     * declaration: precision_part -> datatype -> type_spec -> declaration rule.
+     * SQL type definitions, CAST/table expressions, non-character datatypes and
+     * other contexts stay restricted to the legacy literal precision_part form.
+     */
+    bool isPlsqlCharacterLength() {
+        var ctx = context;
+        if (ctx == null)
+            return false;
+        int rule = ctx.ruleIndex;
+        ParserRuleContext? datatype;
+        if (rule == PlSqlParser.RULE_precision_part)
+            datatype = ctx.parent;
+        else if (rule == PlSqlParser.RULE_datatype)
+            datatype = ctx;
+        else
+            return false;
+        if (datatype == null || datatype.ruleIndex != PlSqlParser.RULE_datatype)
+            return false;
+        var typeSpec = datatype.parent;
+        if (typeSpec == null || typeSpec.ruleIndex != PlSqlParser.RULE_type_spec)
+            return false;
+        var start = datatype.start;
+        var previous = tokenStream!.LT(-1);
+        if (start == null || previous == null || previous.type == Token.EOF
+            || !isPlsqlCharacterType(start.text)
+            || !isPlsqlCharacterTypeTail(previous.text))
+            return false;
+        var owner = typeSpec.parent;
+        if (owner == null)
+            return false;
+        switch (owner.ruleIndex) {
+            case PlSqlParser.RULE_variable_declaration:
+            case PlSqlParser.RULE_subtype_declaration:
+            case PlSqlParser.RULE_parameter:
+            case PlSqlParser.RULE_conditional_parameter_spec:
+            case PlSqlParser.RULE_cursor_declaration:
+            case PlSqlParser.RULE_parameter_spec:
+            case PlSqlParser.RULE_create_function_body:
+            case PlSqlParser.RULE_function_spec:
+            case PlSqlParser.RULE_function_body:
+            case PlSqlParser.RULE_conditional_parameter_function_tail:
+            case PlSqlParser.RULE_conditional_parameter_function_spec_tail:
+                return true;
+            case PlSqlParser.RULE_field_spec:
+                return hasParentRule(owner, [
+                    PlSqlParser.RULE_record_type_def,
+                    PlSqlParser.RULE_type_declaration
+                ]);
+            case PlSqlParser.RULE_ref_cursor_type_def:
+            case PlSqlParser.RULE_table_type_def:
+            case PlSqlParser.RULE_varray_type_def:
+                return hasParentRule(owner, [PlSqlParser.RULE_type_declaration]);
+            case PlSqlParser.RULE_table_indexed_by_part:
+                return hasParentRule(owner, [
+                    PlSqlParser.RULE_table_type_def,
+                    PlSqlParser.RULE_type_declaration
+                ]);
+            default:
+                return false;
+        }
+    }
+
+    bool hasParentRule(ParserRuleContext ctx, List<int> rules) {
+        var parent = ctx.parent;
+        for (var rule in rules) {
+            if (parent == null || parent.ruleIndex != rule)
+                return false;
+            parent = parent.parent;
+        }
+        return true;
+    }
+
+    bool isPlsqlCharacterType(String? text) {
+        if (text == null)
+            return false;
+        switch (text.toUpperCase()) {
+            case "VARCHAR2": case "VARCHAR": case "CHAR": case "CHARACTER":
+            case "NCHAR": case "NVARCHAR2": case "STRING": case "NATIONAL":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    bool isPlsqlCharacterTypeTail(String? text) {
+        if (text == null)
+            return false;
+        switch (text.toUpperCase()) {
+            case "VARCHAR2": case "VARCHAR": case "CHAR": case "CHARACTER":
+            case "NCHAR": case "NVARCHAR2": case "STRING": case "NATIONAL":
+            case "VARYING":
+                return true;
+            default:
+                return false;
+        }
     }
 
     /** Accepts only a quoted ASCII negative integer literal, e.g. '-6511'. */

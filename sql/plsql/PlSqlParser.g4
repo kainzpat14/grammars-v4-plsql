@@ -9510,6 +9510,24 @@ json_type_modifier_element
 
 precision_part
     : '(' (numeric | ASTERISK) (',' (numeric | numeric_negative))? (CHAR | BYTE)? ')'
+    | {this.isPlsqlCharacterLength()}? '(' plsql_length_expression (CHAR | BYTE)? ')'
+    ;
+
+// Narrow static arithmetic for PL/SQL character length bounds:
+// qualified constant names, integer literals, parentheses and + - * / only.
+plsql_length_expression
+    : plsql_length_term ((PLUS_SIGN | MINUS_SIGN) plsql_length_term)*
+    ;
+
+plsql_length_term
+    : plsql_length_factor ((ASTERISK | SOLIDUS) plsql_length_factor)*
+    ;
+
+plsql_length_factor
+    : UNSIGNED_INTEGER
+    | id_expression ('.' id_expression)*
+    | '(' plsql_length_expression ')'
+    | (PLUS_SIGN | MINUS_SIGN) plsql_length_factor
     ;
 
 native_datatype_element

@@ -1,0 +1,7 @@
+DECLARE
+  max_len CONSTANT PLS_INTEGER := 128;
+  v NUMBER(max_len);
+BEGIN
+  NULL;
+END;
+/

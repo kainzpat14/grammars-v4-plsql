@@ -531,6 +531,110 @@ func (p *PlSqlParserBase) isOracleName(text, expected string) bool {
     return strings.ToUpper(text) == expected
 }
 
+// isPlsqlCharacterLength is true for a symbolic character length bound in a
+// scalar PL/SQL declaration: precision_part -> datatype -> type_spec ->
+// declaration rule. SQL type definitions, CAST/table expressions,
+// non-character datatypes and other contexts stay restricted to the legacy
+// literal precision_part form.
+func (p *PlSqlParserBase) isPlsqlCharacterLength() bool {
+    ctx := p.GetParserRuleContext()
+    if ctx == nil {
+        return false
+    }
+    rule := ctx.GetRuleIndex()
+    var datatype antlr.ParserRuleContext
+    if rule == PlSqlParserRULE_precision_part {
+        datatype, _ = ctx.GetParent().(antlr.ParserRuleContext)
+    } else if rule == PlSqlParserRULE_datatype {
+        datatype = ctx
+    } else {
+        return false
+    }
+    if datatype == nil || datatype.GetRuleIndex() != PlSqlParserRULE_datatype {
+        return false
+    }
+    typeSpec, ok := datatype.GetParent().(antlr.ParserRuleContext)
+    if !ok || typeSpec == nil || typeSpec.GetRuleIndex() != PlSqlParserRULE_type_spec {
+        return false
+    }
+    start := datatype.GetStart()
+    previous := p.GetTokenStream().LT(-1)
+    if start == nil || previous == nil || previous.GetTokenType() == antlr.TokenEOF ||
+        !isPlsqlCharacterType(start.GetText()) ||
+        !isPlsqlCharacterTypeTail(previous.GetText()) {
+        return false
+    }
+    owner, ok := typeSpec.GetParent().(antlr.ParserRuleContext)
+    if !ok || owner == nil {
+        return false
+    }
+    switch owner.GetRuleIndex() {
+    case PlSqlParserRULE_variable_declaration,
+        PlSqlParserRULE_subtype_declaration,
+        PlSqlParserRULE_parameter,
+        PlSqlParserRULE_conditional_parameter_spec,
+        PlSqlParserRULE_cursor_declaration,
+        PlSqlParserRULE_parameter_spec,
+        PlSqlParserRULE_create_function_body,
+        PlSqlParserRULE_function_spec,
+        PlSqlParserRULE_function_body,
+        PlSqlParserRULE_conditional_parameter_function_tail,
+        PlSqlParserRULE_conditional_parameter_function_spec_tail:
+        return true
+    case PlSqlParserRULE_field_spec:
+        return hasParentRule(owner,
+            PlSqlParserRULE_record_type_def,
+            PlSqlParserRULE_type_declaration)
+    case PlSqlParserRULE_ref_cursor_type_def,
+        PlSqlParserRULE_table_type_def,
+        PlSqlParserRULE_varray_type_def:
+        return hasParentRule(owner, PlSqlParserRULE_type_declaration)
+    case PlSqlParserRULE_table_indexed_by_part:
+        return hasParentRule(owner,
+            PlSqlParserRULE_table_type_def,
+            PlSqlParserRULE_type_declaration)
+    default:
+        return false
+    }
+}
+
+func hasParentRule(ctx antlr.ParserRuleContext, rules ...int) bool {
+    parent, ok := ctx.GetParent().(antlr.ParserRuleContext)
+    if !ok || parent == nil {
+        return false
+    }
+    for _, rule := range rules {
+        if parent == nil || parent.GetRuleIndex() != rule {
+            return false
+        }
+        parent, ok = parent.GetParent().(antlr.ParserRuleContext)
+        if !ok {
+            parent = nil
+        }
+    }
+    return true
+}
+
+func isPlsqlCharacterType(text string) bool {
+    switch strings.ToUpper(text) {
+    case "VARCHAR2", "VARCHAR", "CHAR", "CHARACTER",
+        "NCHAR", "NVARCHAR2", "STRING", "NATIONAL":
+        return true
+    default:
+        return false
+    }
+}
+
+func isPlsqlCharacterTypeTail(text string) bool {
+    switch strings.ToUpper(text) {
+    case "VARCHAR2", "VARCHAR", "CHAR", "CHARACTER",
+        "NCHAR", "NVARCHAR2", "STRING", "NATIONAL", "VARYING":
+        return true
+    default:
+        return false
+    }
+}
+
 // isQuotedNegativeInteger accepts only a quoted ASCII negative integer literal.
 func (p *PlSqlParserBase) isQuotedNegativeInteger() bool {
     token := p.GetTokenStream().LT(1)

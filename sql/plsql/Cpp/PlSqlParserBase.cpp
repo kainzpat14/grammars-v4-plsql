@@ -345,6 +345,97 @@ bool PlSqlParserBase::isOracleName(const std::string &text, const std::string &e
     return folded == expected;
 }
 
+/**
+ * True for a symbolic character length bound in a scalar PL/SQL
+ * declaration: precision_part -> datatype -> type_spec -> declaration rule.
+ * SQL type definitions, CAST/table expressions, non-character datatypes and
+ * other contexts stay restricted to the legacy literal precision_part form.
+ */
+bool PlSqlParserBase::isPlsqlCharacterLength() {
+    auto *ctx = _ctx;
+    if (ctx == nullptr)
+        return false;
+    int rule = ctx->getRuleIndex();
+    antlr4::ParserRuleContext *datatype = nullptr;
+    if (rule == PlSqlParser::RulePrecision_part)
+        datatype = dynamic_cast<antlr4::ParserRuleContext *>(ctx->parent);
+    else if (rule == PlSqlParser::RuleDatatype)
+        datatype = ctx;
+    else
+        return false;
+    if (datatype == nullptr || datatype->getRuleIndex() != PlSqlParser::RuleDatatype)
+        return false;
+    auto *typeSpec = dynamic_cast<antlr4::ParserRuleContext *>(datatype->parent);
+    if (typeSpec == nullptr || typeSpec->getRuleIndex() != PlSqlParser::RuleType_spec)
+        return false;
+    auto *start = datatype->getStart();
+    auto *stream = getTokenStream();
+    auto *previous = stream == nullptr ? nullptr : stream->LT(-1);
+    if (start == nullptr || previous == nullptr
+            || previous->getType() == antlr4::Token::EOF
+            || !isPlsqlCharacterType(start->getText())
+            || !isPlsqlCharacterTypeTail(previous->getText()))
+        return false;
+    auto *owner = dynamic_cast<antlr4::ParserRuleContext *>(typeSpec->parent);
+    if (owner == nullptr)
+        return false;
+    switch (owner->getRuleIndex()) {
+        case PlSqlParser::RuleVariable_declaration:
+        case PlSqlParser::RuleSubtype_declaration:
+        case PlSqlParser::RuleParameter:
+        case PlSqlParser::RuleConditional_parameter_spec:
+        case PlSqlParser::RuleCursor_declaration:
+        case PlSqlParser::RuleParameter_spec:
+        case PlSqlParser::RuleCreate_function_body:
+        case PlSqlParser::RuleFunction_spec:
+        case PlSqlParser::RuleFunction_body:
+        case PlSqlParser::RuleConditional_parameter_function_tail:
+        case PlSqlParser::RuleConditional_parameter_function_spec_tail:
+            return true;
+        case PlSqlParser::RuleField_spec:
+            return hasParentRule(owner, {PlSqlParser::RuleRecord_type_def,
+                PlSqlParser::RuleType_declaration});
+        case PlSqlParser::RuleRef_cursor_type_def:
+        case PlSqlParser::RuleTable_type_def:
+        case PlSqlParser::RuleVarray_type_def:
+            return hasParentRule(owner, {PlSqlParser::RuleType_declaration});
+        case PlSqlParser::RuleTable_indexed_by_part:
+            return hasParentRule(owner, {PlSqlParser::RuleTable_type_def,
+                PlSqlParser::RuleType_declaration});
+        default:
+            return false;
+    }
+}
+
+bool PlSqlParserBase::hasParentRule(antlr4::ParserRuleContext *ctx,
+                                    std::initializer_list<int> rules) {
+    auto *parent = dynamic_cast<antlr4::ParserRuleContext *>(ctx->parent);
+    for (int rule : rules) {
+        if (parent == nullptr || parent->getRuleIndex() != rule)
+            return false;
+        parent = dynamic_cast<antlr4::ParserRuleContext *>(parent->parent);
+    }
+    return true;
+}
+
+bool PlSqlParserBase::isPlsqlCharacterType(const std::string &text) {
+    std::string folded = text;
+    for (auto &c : folded)
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return folded == "VARCHAR2" || folded == "VARCHAR" || folded == "CHAR" ||
+        folded == "CHARACTER" || folded == "NCHAR" || folded == "NVARCHAR2" ||
+        folded == "STRING" || folded == "NATIONAL";
+}
+
+bool PlSqlParserBase::isPlsqlCharacterTypeTail(const std::string &text) {
+    std::string folded = text;
+    for (auto &c : folded)
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return folded == "VARCHAR2" || folded == "VARCHAR" || folded == "CHAR" ||
+        folded == "CHARACTER" || folded == "NCHAR" || folded == "NVARCHAR2" ||
+        folded == "STRING" || folded == "NATIONAL" || folded == "VARYING";
+}
+
 bool PlSqlParserBase::isQuotedNegativeInteger() {
     auto *token = getTokenStream()->LT(1);
     if (token == nullptr)

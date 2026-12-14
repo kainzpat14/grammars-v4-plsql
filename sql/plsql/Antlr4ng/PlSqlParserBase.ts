@@ -439,6 +439,101 @@ export abstract class PlSqlParserBase extends Parser {
     return text.toUpperCase() === expected;
   }
 
+  /**
+   * True for a symbolic character length bound in a scalar PL/SQL
+   * declaration: precision_part -> datatype -> type_spec -> declaration rule.
+   * SQL type definitions, CAST/table expressions, non-character datatypes and
+   * other contexts stay restricted to the legacy literal precision_part form.
+   */
+  isPlsqlCharacterLength(): boolean {
+    const ctx = this.context;
+    if (ctx == null)
+      return false;
+    const rule = ctx.ruleIndex;
+    let datatype: ParserRuleContext | null = null;
+    if (rule === PlSqlParser.RULE_precision_part)
+      datatype = ctx.parent;
+    else if (rule === PlSqlParser.RULE_datatype)
+      datatype = ctx;
+    else
+      return false;
+    if (datatype == null || datatype.ruleIndex !== PlSqlParser.RULE_datatype)
+      return false;
+    const typeSpec = datatype.parent;
+    if (typeSpec == null || typeSpec.ruleIndex !== PlSqlParser.RULE_type_spec)
+      return false;
+    const start = datatype.start;
+    const previous = this.tokenStream.LT(-1);
+    if (start == null || previous == null || previous.type === Token.EOF
+        || !this.isPlsqlCharacterType(start.text)
+        || !this.isPlsqlCharacterTypeTail(previous.text))
+      return false;
+    const owner = typeSpec.parent;
+    if (owner == null)
+      return false;
+    switch (owner.ruleIndex) {
+      case PlSqlParser.RULE_variable_declaration:
+      case PlSqlParser.RULE_subtype_declaration:
+      case PlSqlParser.RULE_parameter:
+      case PlSqlParser.RULE_conditional_parameter_spec:
+      case PlSqlParser.RULE_cursor_declaration:
+      case PlSqlParser.RULE_parameter_spec:
+      case PlSqlParser.RULE_create_function_body:
+      case PlSqlParser.RULE_function_spec:
+      case PlSqlParser.RULE_function_body:
+      case PlSqlParser.RULE_conditional_parameter_function_tail:
+      case PlSqlParser.RULE_conditional_parameter_function_spec_tail:
+        return true;
+      case PlSqlParser.RULE_field_spec:
+        return this.hasParentRule(owner, PlSqlParser.RULE_record_type_def,
+          PlSqlParser.RULE_type_declaration);
+      case PlSqlParser.RULE_ref_cursor_type_def:
+      case PlSqlParser.RULE_table_type_def:
+      case PlSqlParser.RULE_varray_type_def:
+        return this.hasParentRule(owner, PlSqlParser.RULE_type_declaration);
+      case PlSqlParser.RULE_table_indexed_by_part:
+        return this.hasParentRule(owner, PlSqlParser.RULE_table_type_def,
+          PlSqlParser.RULE_type_declaration);
+      default:
+        return false;
+    }
+  }
+
+  private hasParentRule(ctx: ParserRuleContext, ...rules: number[]): boolean {
+    let parent: ParserRuleContext | null = ctx.parent;
+    for (const rule of rules) {
+      if (parent == null || parent.ruleIndex !== rule)
+        return false;
+      parent = parent.parent;
+    }
+    return true;
+  }
+
+  private isPlsqlCharacterType(text: string | null | undefined): boolean {
+    if (text == null)
+      return false;
+    switch (text.toUpperCase()) {
+      case "VARCHAR2": case "VARCHAR": case "CHAR": case "CHARACTER":
+      case "NCHAR": case "NVARCHAR2": case "STRING": case "NATIONAL":
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  private isPlsqlCharacterTypeTail(text: string | null | undefined): boolean {
+    if (text == null)
+      return false;
+    switch (text.toUpperCase()) {
+      case "VARCHAR2": case "VARCHAR": case "CHAR": case "CHARACTER":
+      case "NCHAR": case "NVARCHAR2": case "STRING": case "NATIONAL":
+      case "VARYING":
+        return true;
+      default:
+        return false;
+    }
+  }
+
   /** Accepts only a quoted ASCII negative integer literal, e.g. '-6511'. */
   isQuotedNegativeInteger(): boolean {
     const token = this.tokenStream.LT(1);

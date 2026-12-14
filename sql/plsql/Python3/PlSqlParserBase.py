@@ -389,6 +389,88 @@ class PlSqlParserBase(Parser):
             return text[1:-1] == expected
         return text.upper() == expected
 
+    def isPlsqlCharacterLength(self):
+        """True for a symbolic character length bound in a scalar PL/SQL
+        declaration: precision_part -> datatype -> type_spec -> declaration rule.
+        SQL type definitions, CAST/table expressions, non-character datatypes and
+        other contexts stay restricted to the legacy literal precision_part form.
+        """
+        from PlSqlParser import PlSqlParser as _Parser
+        ctx = self._ctx
+        if ctx is None:
+            return False
+        rule = ctx.getRuleIndex()
+        if rule == _Parser.RULE_precision_part:
+            datatype = ctx.parentCtx
+        elif rule == _Parser.RULE_datatype:
+            datatype = ctx
+        else:
+            return False
+        if datatype is None or datatype.getRuleIndex() != _Parser.RULE_datatype:
+            return False
+        typeSpec = datatype.parentCtx
+        if typeSpec is None or typeSpec.getRuleIndex() != _Parser.RULE_type_spec:
+            return False
+        start = datatype.start
+        previous = self._input.LT(-1)
+        if (start is None or previous is None or previous.type == Token.EOF
+                or not self.isPlsqlCharacterType(start.text)
+                or not self.isPlsqlCharacterTypeTail(previous.text)):
+            return False
+        owner = typeSpec.parentCtx
+        if owner is None:
+            return False
+        ownerRule = owner.getRuleIndex()
+        if ownerRule in (_Parser.RULE_variable_declaration,
+                         _Parser.RULE_subtype_declaration,
+                         _Parser.RULE_parameter,
+                         _Parser.RULE_conditional_parameter_spec,
+                         _Parser.RULE_cursor_declaration,
+                         _Parser.RULE_parameter_spec,
+                         _Parser.RULE_create_function_body,
+                         _Parser.RULE_function_spec,
+                         _Parser.RULE_function_body,
+                         _Parser.RULE_conditional_parameter_function_tail,
+                         _Parser.RULE_conditional_parameter_function_spec_tail):
+            return True
+        if ownerRule == _Parser.RULE_field_spec:
+            return self.hasParentRule(owner,
+                                      _Parser.RULE_record_type_def,
+                                      _Parser.RULE_type_declaration)
+        if ownerRule in (_Parser.RULE_ref_cursor_type_def,
+                         _Parser.RULE_table_type_def,
+                         _Parser.RULE_varray_type_def):
+            return self.hasParentRule(owner, _Parser.RULE_type_declaration)
+        if ownerRule == _Parser.RULE_table_indexed_by_part:
+            return self.hasParentRule(owner,
+                                      _Parser.RULE_table_type_def,
+                                      _Parser.RULE_type_declaration)
+        return False
+
+    @staticmethod
+    def hasParentRule(ctx, *rules):
+        parent = ctx.parentCtx
+        for rule in rules:
+            if parent is None or parent.getRuleIndex() != rule:
+                return False
+            parent = parent.parentCtx
+        return True
+
+    @staticmethod
+    def isPlsqlCharacterType(text):
+        if not text:
+            return False
+        return text.upper() in ("VARCHAR2", "VARCHAR", "CHAR", "CHARACTER",
+                                "NCHAR", "NVARCHAR2", "STRING", "NATIONAL")
+
+    @staticmethod
+    def isPlsqlCharacterTypeTail(text):
+        if not text:
+            return False
+        return text.upper() in ("VARCHAR2", "VARCHAR", "CHAR", "CHARACTER",
+                                "NCHAR", "NVARCHAR2", "STRING", "NATIONAL",
+                                "VARYING")
+
     def isQuotedNegativeInteger(self):
         """Accepts only a quoted ASCII negative integer literal, e.g. '-6511'."""
         token = self._input.LT(1)

@@ -1,0 +1,1 @@
+SELECT CAST(1 AS VARCHAR2(max_len)) FROM dual;

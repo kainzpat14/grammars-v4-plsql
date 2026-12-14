@@ -3,6 +3,7 @@
 
 #include "antlr4-runtime.h"
 #include <cctype>
+#include <initializer_list>
 #include <string>
 
 class PlSqlParserBase : public antlr4::Parser
@@ -155,6 +156,9 @@ class PlSqlParserBase : public antlr4::Parser
     bool isProtectedStandardInterfaceName();
     bool isProtectedStandardCollectionParameter();
 
+    // True for a symbolic character length bound in a scalar PL/SQL declaration.
+    bool isPlsqlCharacterLength();
+
     // Accepts only a quoted ASCII negative integer literal, e.g. '-6511'.
     bool isQuotedNegativeInteger();
 
@@ -165,6 +169,10 @@ class PlSqlParserBase : public antlr4::Parser
     int nextDefaultTokenIndex(int from, int limit);
     static bool isOracleName(const std::string &text, const std::string &expected);
     static bool isOracleCatalogName(const std::string &text, const std::string &canonicalName);
+    static bool hasParentRule(antlr4::ParserRuleContext *ctx,
+                              std::initializer_list<int> rules);
+    static bool isPlsqlCharacterType(const std::string &text);
+    static bool isPlsqlCharacterTypeTail(const std::string &text);
     static bool isStandardOperatorName(const std::string &text);
     static bool isStandardInterfaceKeyword(const std::string &text);
 };

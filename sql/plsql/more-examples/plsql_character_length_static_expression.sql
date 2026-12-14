@@ -1,0 +1,7 @@
+DECLARE
+  max_len CONSTANT PLS_INTEGER := 128;
+  TYPE demo_list_t IS TABLE OF VARCHAR2(2*(max_len+2)+1);
+BEGIN
+  NULL;
+END;
+/

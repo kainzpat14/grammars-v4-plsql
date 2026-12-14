@@ -489,6 +489,109 @@ public abstract class PlSqlParserBase : Parser
         return text.ToUpperInvariant().Equals(expected, StringComparison.Ordinal);
     }
 
+    /**
+     * True for a symbolic character length bound in a scalar PL/SQL
+     * declaration: precision_part -> datatype -> type_spec -> declaration rule.
+     * SQL type definitions, CAST/table expressions, non-character datatypes and
+     * other contexts stay restricted to the legacy literal precision_part form.
+     */
+    public bool isPlsqlCharacterLength()
+    {
+        var ctx = Context;
+        if (ctx == null)
+            return false;
+        int rule = ctx.RuleIndex;
+        ParserRuleContext datatype;
+        if (rule == PlSqlParser.RULE_precision_part)
+            datatype = ctx.Parent as ParserRuleContext;
+        else if (rule == PlSqlParser.RULE_datatype)
+            datatype = ctx;
+        else
+            return false;
+        if (datatype == null || datatype.RuleIndex != PlSqlParser.RULE_datatype)
+            return false;
+        var typeSpec = datatype.Parent as ParserRuleContext;
+        if (typeSpec == null || typeSpec.RuleIndex != PlSqlParser.RULE_type_spec)
+            return false;
+        var start = datatype.Start;
+        var previous = TokenStream.LT(-1);
+        if (start == null || previous == null || previous.Type == TokenConstants.EOF
+            || !isPlsqlCharacterType(start.Text)
+            || !isPlsqlCharacterTypeTail(previous.Text))
+            return false;
+        var owner = typeSpec.Parent as ParserRuleContext;
+        if (owner == null)
+            return false;
+        switch (owner.RuleIndex)
+        {
+            case PlSqlParser.RULE_variable_declaration:
+            case PlSqlParser.RULE_subtype_declaration:
+            case PlSqlParser.RULE_parameter:
+            case PlSqlParser.RULE_conditional_parameter_spec:
+            case PlSqlParser.RULE_cursor_declaration:
+            case PlSqlParser.RULE_parameter_spec:
+            case PlSqlParser.RULE_create_function_body:
+            case PlSqlParser.RULE_function_spec:
+            case PlSqlParser.RULE_function_body:
+            case PlSqlParser.RULE_conditional_parameter_function_tail:
+            case PlSqlParser.RULE_conditional_parameter_function_spec_tail:
+                return true;
+            case PlSqlParser.RULE_field_spec:
+                return hasParentRule(owner, PlSqlParser.RULE_record_type_def,
+                    PlSqlParser.RULE_type_declaration);
+            case PlSqlParser.RULE_ref_cursor_type_def:
+            case PlSqlParser.RULE_table_type_def:
+            case PlSqlParser.RULE_varray_type_def:
+                return hasParentRule(owner, PlSqlParser.RULE_type_declaration);
+            case PlSqlParser.RULE_table_indexed_by_part:
+                return hasParentRule(owner, PlSqlParser.RULE_table_type_def,
+                    PlSqlParser.RULE_type_declaration);
+            default:
+                return false;
+        }
+    }
+
+    private static bool hasParentRule(ParserRuleContext ctx, params int[] rules)
+    {
+        var parent = ctx.Parent as ParserRuleContext;
+        foreach (int rule in rules)
+        {
+            if (parent == null || parent.RuleIndex != rule)
+                return false;
+            parent = parent.Parent as ParserRuleContext;
+        }
+        return true;
+    }
+
+    private static bool isPlsqlCharacterType(string text)
+    {
+        if (text == null)
+            return false;
+        switch (text.ToUpperInvariant())
+        {
+            case "VARCHAR2": case "VARCHAR": case "CHAR": case "CHARACTER":
+            case "NCHAR": case "NVARCHAR2": case "STRING": case "NATIONAL":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool isPlsqlCharacterTypeTail(string text)
+    {
+        if (text == null)
+            return false;
+        switch (text.ToUpperInvariant())
+        {
+            case "VARCHAR2": case "VARCHAR": case "CHAR": case "CHARACTER":
+            case "NCHAR": case "NVARCHAR2": case "STRING": case "NATIONAL":
+            case "VARYING":
+                return true;
+            default:
+                return false;
+        }
+    }
+
     /** Accepts only a quoted ASCII negative integer literal, e.g. '-6511'. */
     public bool isQuotedNegativeInteger()
     {
