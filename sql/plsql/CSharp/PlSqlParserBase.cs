@@ -613,4 +613,44 @@ public abstract class PlSqlParserBase : Parser
         }
         return end > firstDigit;
     }
+
+    /// <summary>True when the input starts with a simple identifier named argument.</summary>
+    public bool isNamedIdentifierArgument()
+    {
+        var stream = (this.InputStream as CommonTokenStream);
+        var first = stream.LT(1);
+        if (first == null)
+            return false;
+        if (first.Type == PlSqlParser.INTRODUCER ||
+            first.Type == PlSqlParser.NULL_ ||
+            first.Type == PlSqlParser.DEFAULT)
+            return false;
+        var second = stream.LT(2);
+        var third = stream.LT(3);
+        if (second == null || third == null ||
+            second.Type != PlSqlParser.EQUALS_OP ||
+            third.Type != PlSqlParser.GREATER_THAN_OP)
+            return false;
+        string text = first.Text;
+        if (string.IsNullOrEmpty(text))
+            return false;
+        if (text[0] == '"')
+            return text.Length >= 2 && text[text.Length - 1] == '"';
+        if (!char.IsLetter(text[0]) || text[0] > 127)
+            return false;
+        for (int i = 1; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                  (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#'))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>True unless the input starts with a simple identifier named argument.</summary>
+    public bool isNotNamedIdentifierArgument()
+    {
+        return !isNamedIdentifierArgument();
+    }
 }

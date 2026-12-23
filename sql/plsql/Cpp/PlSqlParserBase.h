@@ -162,6 +162,12 @@ class PlSqlParserBase : public antlr4::Parser
     // Accepts only a quoted ASCII negative integer literal, e.g. '-6511'.
     bool isQuotedNegativeInteger();
 
+    // True when the input starts with a simple identifier named argument.
+    bool isNamedIdentifierArgument();
+
+    // True unless the input starts with a simple identifier named argument.
+    bool isNotNamedIdentifierArgument();
+
   private:
     bool isProtectedStandardSpec(int expectedRule);
     bool isInsideProtectedStandardSpec(antlr4::ParserRuleContext *ctx);

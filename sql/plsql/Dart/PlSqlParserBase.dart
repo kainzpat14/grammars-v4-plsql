@@ -546,4 +546,41 @@ abstract class PlSqlParserBase extends Parser
         }
         return end > firstDigit;
     }
+
+    /** True when the input starts with a simple identifier named argument. */
+    bool isNamedIdentifierArgument() {
+        final stream = tokenStream as CommonTokenStream;
+        final first = stream.LT(1);
+        if (first == null)
+            return false;
+        if (first.type == PlSqlLexer.TOKEN_INTRODUCER ||
+            first.type == PlSqlLexer.TOKEN_NULL_ ||
+            first.type == PlSqlLexer.TOKEN_DEFAULT)
+            return false;
+        final second = stream.LT(2);
+        final third = stream.LT(3);
+        if (second == null || third == null ||
+            second.type != PlSqlLexer.TOKEN_EQUALS_OP ||
+            third.type != PlSqlLexer.TOKEN_GREATER_THAN_OP)
+            return false;
+        final text = first.text ?? "";
+        if (text.isEmpty)
+            return false;
+        if (text.startsWith('"'))
+            return text.length >= 2 && text.endsWith('"');
+        final c0 = text.codeUnitAt(0);
+        if (!((c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122)))
+            return false;
+        for (int i = 1; i < text.length; i++) {
+            final c = text.codeUnitAt(i);
+            if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+                  (c >= 48 && c <= 57) || c == 95 || c == 36 || c == 35))
+                return false;
+        }
+        return true;
+    }
+
+    bool isNotNamedIdentifierArgument() {
+        return !isNamedIdentifierArgument();
+    }
 }

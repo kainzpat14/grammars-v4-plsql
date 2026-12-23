@@ -487,3 +487,34 @@ class PlSqlParserBase(Parser):
             if text[i] < "0" or text[i] > "9":
                 return False
         return end > firstDigit
+
+    def isNamedIdentifierArgument(self):
+        """True when the input starts with a simple identifier named argument."""
+        from PlSqlParser import PlSqlParser as _Parser
+        first = self._input.LT(1)
+        if first is None:
+            return False
+        if (first.type == _Parser.INTRODUCER or first.type == _Parser.NULL_
+                or first.type == _Parser.DEFAULT):
+            return False
+        second = self._input.LT(2)
+        third = self._input.LT(3)
+        if (second is None or third is None
+                or second.type != _Parser.EQUALS_OP
+                or third.type != _Parser.GREATER_THAN_OP):
+            return False
+        text = first.text
+        if text is None or len(text) == 0:
+            return False
+        if text[0] == '"':
+            return len(text) >= 2 and text[-1] == '"'
+        if not ("A" <= text[0] <= "Z" or "a" <= text[0] <= "z"):
+            return False
+        for ch in text[1:]:
+            if not ("A" <= ch <= "Z" or "a" <= ch <= "z" or "0" <= ch <= "9"
+                    or ch in "_$#"):
+                return False
+        return True
+
+    def isNotNamedIdentifierArgument(self):
+        return not self.isNamedIdentifierArgument()

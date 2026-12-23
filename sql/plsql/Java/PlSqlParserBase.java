@@ -619,4 +619,21 @@ public abstract class PlSqlParserBase extends Parser
         return !isMleStatementStart();
     }
 
+    /** True unless the input starts with a simple identifier named argument. */
+    public boolean isNamedIdentifierArgument() {
+        Token first = _input.LT(1);
+        if (first == null || first.getType() == PlSqlParser.INTRODUCER)
+            return false;
+        if (_input.LA(2) != PlSqlParser.EQUALS_OP || _input.LA(3) != PlSqlParser.GREATER_THAN_OP)
+            return false;
+        org.antlr.v4.runtime.misc.IntervalSet firstSet =
+                getATN().nextTokens(getATN().ruleToStartState[PlSqlParser.RULE_identifier]);
+        return firstSet.contains(first.getType());
+    }
+
+    /** True unless the input starts with a simple identifier named argument. */
+    public boolean isNotNamedIdentifierArgument() {
+        return !isNamedIdentifierArgument();
+    }
+
 }

@@ -162,6 +162,12 @@ func (p *PlSqlParserBase) isSolidusSeparator() bool {
     return true
 }
 
+// isNotNamedIdentifierArgument reports whether the input does not start with
+// a simple identifier named argument.
+func (p *PlSqlParserBase) isNotNamedIdentifierArgument() bool {
+    return !p.isNamedIdentifierArgument()
+}
+
 // isLineStart reports whether the current token is the first significant token
 // on its line.
 func (p *PlSqlParserBase) isLineStart() bool {
@@ -656,4 +662,46 @@ func (p *PlSqlParserBase) isQuotedNegativeInteger() bool {
         }
     }
     return end > firstDigit
+}
+
+// isNamedIdentifierArgument reports whether the input starts with a simple
+// identifier named argument.
+func (p *PlSqlParserBase) isNamedIdentifierArgument() bool {
+    stream := p.GetTokenStream().(*antlr.CommonTokenStream)
+    first := stream.LT(1)
+    if first == nil {
+        return false
+    }
+    typ := first.GetTokenType()
+    if typ == PlSqlParserINTRODUCER || typ == PlSqlParserNULL_ ||
+        typ == PlSqlParserDEFAULT {
+        return false
+    }
+    second := stream.LT(2)
+    third := stream.LT(3)
+    if second == nil || third == nil ||
+        second.GetTokenType() != PlSqlParserEQUALS_OP ||
+        third.GetTokenType() != PlSqlParserGREATER_THAN_OP {
+        return false
+    }
+    text := first.GetText()
+    if len(text) == 0 {
+        return false
+    }
+    if text[0] == '"' {
+        return len(text) >= 2 && text[len(text)-1] == '"'
+    }
+    isAlpha := func(c byte) bool {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+    }
+    if !isAlpha(text[0]) {
+        return false
+    }
+    for i := 1; i < len(text); i++ {
+        c := text[i]
+        if !(isAlpha(c) || (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#') {
+            return false
+        }
+    }
+    return true
 }

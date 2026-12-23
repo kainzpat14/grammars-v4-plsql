@@ -554,4 +554,41 @@ export abstract class PlSqlParserBase extends Parser {
     return end > firstDigit;
   }
 
+  /** True when the input starts with a simple identifier named argument. */
+  isNamedIdentifierArgument(): boolean {
+    const stream = this.tokenStream;
+    const first = stream.LT(1);
+    if (first == null)
+      return false;
+    if (first.type === PlSqlLexer.INTRODUCER ||
+        first.type === PlSqlLexer.NULL_ ||
+        first.type === PlSqlLexer.DEFAULT)
+      return false;
+    const second = stream.LT(2);
+    const third = stream.LT(3);
+    if (second == null || third == null ||
+        second.type !== PlSqlLexer.EQUALS_OP ||
+        third.type !== PlSqlLexer.GREATER_THAN_OP)
+      return false;
+    const text = first.text;
+    if (text == null || text.length === 0)
+      return false;
+    if (text.charAt(0) === '"')
+      return text.length >= 2 && text.charAt(text.length - 1) === '"';
+    const c0 = text.charCodeAt(0);
+    if (!((c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122)))
+      return false;
+    for (let i = 1; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+            (c >= 48 && c <= 57) || c === 95 || c === 36 || c === 35))
+        return false;
+    }
+    return true;
+  }
+
+  isNotNamedIdentifierArgument(): boolean {
+    return !this.isNamedIdentifierArgument();
+  }
+
 }

@@ -451,3 +451,40 @@ bool PlSqlParserBase::isQuotedNegativeInteger() {
     }
     return text.size() >= 4;
 }
+
+bool PlSqlParserBase::isNamedIdentifierArgument() {
+    auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
+    auto *first = stream->LT(1);
+    if (first == nullptr)
+        return false;
+    int type = first->getType();
+    if (type == PlSqlParser::INTRODUCER || type == PlSqlParser::NULL_ ||
+        type == PlSqlParser::DEFAULT)
+        return false;
+    auto *second = stream->LT(2);
+    auto *third = stream->LT(3);
+    if (second == nullptr || third == nullptr ||
+        second->getType() != PlSqlParser::EQUALS_OP ||
+        third->getType() != PlSqlParser::GREATER_THAN_OP)
+        return false;
+    const std::string text = first->getText();
+    if (text.empty())
+        return false;
+    if (text.front() == '"')
+        return text.size() >= 2 && text.back() == '"';
+    auto isAlpha = [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+    };
+    if (!isAlpha(text.front()))
+        return false;
+    for (size_t i = 1; i < text.size(); i++) {
+        char c = text[i];
+        if (!(isAlpha(c) || (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#'))
+            return false;
+    }
+    return true;
+}
+
+bool PlSqlParserBase::isNotNamedIdentifierArgument() {
+    return !isNamedIdentifierArgument();
+}

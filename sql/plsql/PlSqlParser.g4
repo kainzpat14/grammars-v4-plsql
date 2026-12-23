@@ -7195,7 +7195,9 @@ return_statement
     ;
 
 call_statement
-    : CALL? (routine_name | bind_variable) function_argument? ('.' routine_name function_argument?)* (
+    : CALL? (routine_name | bind_variable) (
+        function_argument ('.' routine_name function_argument)* ('.' routine_name)?
+    )? (
         INTO bind_variable
     )?
     ;
@@ -8422,7 +8424,7 @@ atom
     | bind_variable
     | constant
     | inquiry_directive
-    | general_element (json_accessor | '.' general_element_part)* outer_join_sign?
+    | general_element (json_accessor ('.' general_element_part)*)* outer_join_sign?
     | '(' subquery ')'
     | '(' expression ')' ('.' general_element_part)*
     | '(' expressions_ ')'
@@ -9453,7 +9455,7 @@ argument
         | SEQUENCE '=' '>' expression
         | '=' '>' expression
     )?
-    | expression '=' '>' expression
+    | {this.isNotNamedIdentifierArgument()}? expression '=' '>' expression
     | identifier datatype
     | expression DEFAULT expression ON CONVERSION ERROR
     | ASTERISK
@@ -9814,10 +9816,8 @@ regular_id
     | A_LETTER
     | AGENT
     | AGGREGATE
-    | ANALYZE
     | AUTONOMOUS_TRANSACTION
     | BACKINGFILE
-    | BATCH
     | BINARY_INTEGER
     | BOOLEAN
     | C_LETTER
@@ -9848,7 +9848,6 @@ regular_id
     | ERR
     | EXCEPTION
     | EXCEPTION_INIT
-    | EXCEPTIONS
     | EXISTS
     | EXEC
     | EXIT
@@ -9892,7 +9891,6 @@ regular_id
     | RAISE
     | RAW
     | RECORD
-    | REF
     | RENAME
     | RESTRICT_REFERENCES
     | RESULT
@@ -9914,7 +9912,6 @@ regular_id
     | TIMESTAMP_LTZ_UNCONSTRAINED
     | TIMESTAMP_TZ_UNCONSTRAINED
     | TIMESTAMP_UNCONSTRAINED
-    | TIMEZONE
     | TRANSFORMS
     | TRIGGER
     | UDF
@@ -9928,7 +9925,6 @@ regular_id
     | YMINTERVAL_UNCONSTRAINED
     | REGR_
     | VAR_
-    | VALUE
     | COVAR_
     | DATE_FORMAT
     | CSV
@@ -9980,7 +9976,6 @@ non_reserved_keywords_in_23ai
     | GRAPH
     | HAMMING
     | HNSW
-    | ID
     | IMPORTS
     | IVF
     | L2_SQUARED
@@ -10249,7 +10244,6 @@ non_reserved_keywords_in_12c
     | MEMBER_DESCRIPTION
     | MEMBER_NAME
     | MEMBER_UNIQUE_NAME
-    | MEMOPTIMIZE
     | MINUTES
     | MODEL_NB
     | MODEL_SV
@@ -10382,7 +10376,6 @@ non_reserved_keywords_in_12c
     | SUBSCRIBE
     | SUBSET
     | SUCCESS
-    | SYS
     | SYSBACKUP
     | SYSDG
     | SYSGUID
