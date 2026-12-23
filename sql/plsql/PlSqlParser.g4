@@ -7141,13 +7141,13 @@ cursor_loop_param
         | '(' EXECUTE IMMEDIATE expression using_clause? ')'
     )
     | index_name IN lower_bound (',' REPEAT expression)* (WHILE condition | WHEN condition)?
-    | index_name IN expression (WHILE condition)?
+    | {this.isCursorLoopExpressionNeeded()}? index_name IN expression (WHILE condition)?
     | record_name type_spec IN (
         cursor_name ('(' expressions_? ')')?
         | '(' select_statement ')'
         | '(' EXECUTE IMMEDIATE expression using_clause? ')'
     )
-    | record_name IN (cursor_name ('(' expressions_? ')')? | '(' select_statement ')')
+    | {this.isBindVariableStart()}? record_name IN (cursor_name ('(' expressions_? ')')? | '(' select_statement ')')
     | record_name IN PAIRS OF '(' (cursor_name | EXECUTE IMMEDIATE expression) ')'
     | index_name (',' index_name)* IN PAIRS OF (
         EXECUTE IMMEDIATE expression
@@ -7915,7 +7915,7 @@ dml_table_expression_clause
     | table_function
     | vector_chunks_clause
     | '(' select_statement subquery_restriction_clause? ')'
-    | tableview_name hierarchies_clause? sample_clause?
+    | {this.isNotTableFunctionShape()}? tableview_name hierarchies_clause? sample_clause?
     | json_table_clause (AS identifier)?
     | LATERAL '(' subquery subquery_restriction_clause? ')'
     // Deprecated Oracle 10/11 RELATIONAL alias for casting object-types to relational tables
@@ -8328,7 +8328,7 @@ unary_expression_core
     | quantified_expression
     | json_constructor
     | standard_function
-    | {this.IsNotNumericFunction()}? atom
+    | {this.IsNotNumericFunction()}? {this.isNotStandardFunctionCall()}? atom
     | implicit_cursor_expression
     | selection_directive_expression
     ;
@@ -8439,8 +8439,8 @@ quantified_expression
 
 string_function
     : SUBSTR '(' expression ',' expression (',' expression)? ')'
-    | TO_CHAR '(' (table_element | standard_function | expression) (',' quoted_string)? (
-        ',' quoted_string
+    | TO_CHAR '(' (table_element | standard_function | expression) (
+        ',' quoted_string (',' quoted_string)?
     )? ')'
     | DECODE '(' expressions_ ')'
     | CHR '(' concatenation USING NCHAR_CS ')'
@@ -8452,10 +8452,12 @@ string_function
     ;
 
 standard_function
-    : string_function
-    | numeric_function_wrapper
-    | json_function
-    | {this.IsNotNumericFunction()}? other_function
+    : {this.isStandardFunctionAllowed()}? (
+        string_function
+        | numeric_function_wrapper
+        | json_function
+        | {this.IsNotNumericFunction()}? {this.isNotStringFunctionCall()}? other_function
+    )
     ;
 
 // SQL/JSON functions.
@@ -9465,7 +9467,7 @@ type_spec
     : REF type_name (SCOPE IS tableview_name)? (WITH ROWID)?
     | DOMAIN domain_name (VALIDATE | NOVALIDATE)?
     | datatype
-    | REF? type_name (PERCENT_ROWTYPE | PERCENT_TYPE)?
+    | {this.isNotDatatypeFirst()}? REF? type_name (PERCENT_ROWTYPE | PERCENT_TYPE)?
     ;
 
 datatype
@@ -9601,12 +9603,12 @@ bind_variable
 
 general_element
     : general_element_part
-    | general_element ('.' general_element_part)+
+    | general_element ('.' general_element_part)+ {this.isGeneralElementDottedChainDone()}?
     | '(' general_element ')'
     ;
 
 general_element_part
-    : (INTRODUCER char_set_name)? id_expression ('@' link_name)? function_argument*
+    : (INTRODUCER char_set_name)? id_expression ('@' link_name)? function_argument* {this.isFunctionArgumentsDone()}?
     ;
 
 table_element

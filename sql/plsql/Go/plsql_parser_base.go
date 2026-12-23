@@ -705,3 +705,420 @@ func (p *PlSqlParserBase) isNamedIdentifierArgument() bool {
     }
     return true
 }
+
+// isFunctionArgumentsDone reports that no further function-argument group starts.
+func (p *PlSqlParserBase) isFunctionArgumentsDone() bool {
+    stream := p.GetTokenStream().(*antlr.CommonTokenStream)
+    if stream.LA(1) != PlSqlParserLEFT_PAREN {
+        return true
+    }
+    return stream.LA(2) == PlSqlParserPLUS_SIGN &&
+        stream.LA(3) == PlSqlParserRIGHT_PAREN
+}
+
+// isGeneralElementDottedChainDone reports whether no dotted segment continues.
+func (p *PlSqlParserBase) isGeneralElementDottedChainDone() bool {
+    stream := p.GetTokenStream().(*antlr.CommonTokenStream)
+    if stream.LA(1) != PlSqlParserPERIOD {
+        return true
+    }
+    token := stream.LT(2)
+    if token == nil {
+        return true
+    }
+    text := token.GetText()
+    if len(text) == 0 {
+        return true
+    }
+    if len(text) >= 2 && text[0] == '"' && text[len(text)-1] == '"' {
+        return false
+    }
+    isAlpha := func(c byte) bool {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+    }
+    if text[0] != '_' && !isAlpha(text[0]) {
+        return true
+    }
+    for i := 1; i < len(text); i++ {
+        c := text[i]
+        if !(isAlpha(c) || (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#') {
+            return true
+        }
+    }
+    return false
+}
+
+// isStandardFunctionCall reports a simple call shape consumed by standard_function.
+func (p *PlSqlParserBase) isStandardFunctionCall() bool {
+    stream := p.GetTokenStream().(*antlr.CommonTokenStream)
+    first := stream.LT(1)
+    if first == nil {
+        return false
+    }
+    text := first.GetText()
+    if len(text) == 0 {
+        return false
+    }
+    isAlpha := func(c byte) bool {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+    }
+    if !isAlpha(text[0]) {
+        return false
+    }
+    for j := 1; j < len(text); j++ {
+        c := text[j]
+        if !(isAlpha(c) || (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#') {
+            return false
+        }
+    }
+    if stream.LA(2) != PlSqlParserLEFT_PAREN {
+        return false
+    }
+    depth := 0
+    i := 2
+    for {
+        token := stream.LT(i)
+        if token == nil || token.GetTokenType() == antlr.TokenEOF {
+            return false
+        }
+        if token.GetTokenType() == PlSqlParserLEFT_PAREN {
+            depth++
+        } else if token.GetTokenType() == PlSqlParserRIGHT_PAREN {
+            depth--
+            if depth == 0 {
+                i++
+                break
+            }
+        }
+        i++
+        if i > 10000 {
+            return false
+        }
+    }
+    nxt := stream.LT(i)
+    if nxt == nil {
+        return false
+    }
+    if nxt.GetTokenType() == PlSqlParserLEFT_PAREN {
+        return false
+    }
+    if nxt.GetTokenType() == PlSqlParserPERIOD {
+        after := stream.LT(i + 1)
+        if after == nil {
+            return false
+        }
+        at := after.GetTokenType()
+        if at == PlSqlParserCOUNT || at == PlSqlParserFIRST ||
+           at == PlSqlParserLAST || at == PlSqlParserLIMIT {
+            return true
+        }
+        if at == PlSqlParserEXISTS || at == PlSqlParserNEXT ||
+           at == PlSqlParserPRIOR {
+            return stream.LA(i + 2) == PlSqlParserLEFT_PAREN
+        }
+        return false
+    }
+    return true
+}
+
+func (p *PlSqlParserBase) isNotStandardFunctionCall() bool {
+    return !p.isStandardFunctionCall()
+}
+
+func (p *PlSqlParserBase) looksLikeSimpleCallStart() bool {
+    stream := p.GetTokenStream().(*antlr.CommonTokenStream)
+    first := stream.LT(1)
+    if first == nil {
+        return false
+    }
+    text := first.GetText()
+    if len(text) == 0 || !((text[0] >= 'A' && text[0] <= 'Z') || (text[0] >= 'a' && text[0] <= 'z')) {
+        return false
+    }
+    for i := 1; i < len(text); i++ {
+        c := text[i]
+        if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+            (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#') {
+            return false
+        }
+    }
+    return stream.LA(2) == PlSqlParserLEFT_PAREN
+}
+
+func (p *PlSqlParserBase) isStandardFunctionAllowed() bool {
+    if !p.looksLikeSimpleCallStart() {
+        return true
+    }
+    stream := p.GetTokenStream().(*antlr.CommonTokenStream)
+    first := stream.LT(1)
+    if first != nil && (first.GetTokenType() == PlSqlParserREGULAR_ID ||
+        len(first.GetText()) == 1) {
+        return p.isStandardFunctionCall()
+    }
+    return true
+}
+
+func isQuotedStringText(text string) bool {
+    if len(text) == 0 {
+        return false
+    }
+    if text[0] == '\'' {
+        return true
+    }
+    return len(text) >= 2 && (text[0] == 'N' || text[0] == 'n') && text[1] == '\''
+}
+
+func (p *PlSqlParserBase) isNotStringFunctionCall() bool {
+    stream := p.GetTokenStream().(*antlr.CommonTokenStream)
+    first := stream.LT(1)
+    if first == nil {
+        return true
+    }
+    name := strings.ToUpper(first.GetText())
+    if name != "SUBSTR" && name != "TO_CHAR" && name != "DECODE" && name != "CHR" &&
+        name != "NVL" && name != "TRIM" && name != "TO_DATE" {
+        return true
+    }
+    if stream.LA(2) != PlSqlParserLEFT_PAREN {
+        return true
+    }
+    type span struct{ start, end int }
+    var args []span
+    depth := 0
+    start := 3
+    hasArrow := false
+    hasUsing := false
+    hasNcharCs := false
+    hasDefault := false
+    for i, guard := 3, 0; guard < 10000; i, guard = i+1, guard+1 {
+        token := stream.LT(i)
+        if token == nil || token.GetTokenType() == antlr.TokenEOF {
+            return true
+        }
+        text := token.GetText()
+        if text == "(" || text == "[" {
+            depth++
+        } else if text == ")" || text == "]" {
+            if text == ")" && depth == 0 {
+                if i > start {
+                    args = append(args, span{start, i - 1})
+                }
+                break
+            }
+            depth--
+        } else if depth == 0 {
+            if text == "," {
+                if i > start {
+                    args = append(args, span{start, i - 1})
+                }
+                start = i + 1
+            } else if text == "=" && stream.LT(i+1).GetText() == ">" {
+                hasArrow = true
+            } else {
+                upper := strings.ToUpper(text)
+                if upper == "USING" {
+                    hasUsing = true
+                } else if upper == "NCHAR_CS" {
+                    hasNcharCs = true
+                } else if upper == "DEFAULT" {
+                    hasDefault = true
+                }
+            }
+        }
+    }
+    if hasArrow || len(args) == 0 {
+        return true
+    }
+    if name == "NVL" {
+        return len(args) != 2
+    }
+    if name == "SUBSTR" {
+        return len(args) != 2 && len(args) != 3
+    }
+    if name == "DECODE" {
+        return false
+    }
+    if name == "TO_CHAR" || name == "TO_DATE" {
+        if name == "TO_DATE" && hasDefault {
+            return true
+        }
+        if len(args) > 3 {
+            return true
+        }
+        for a := 1; a < len(args); a++ {
+            sp := args[a]
+            if sp.start != sp.end {
+                return true
+            }
+            tok := stream.LT(sp.start)
+            if tok == nil || !isQuotedStringText(tok.GetText()) {
+                return true
+            }
+        }
+        return false
+    }
+    if name == "TRIM" {
+        return len(args) != 1
+    }
+    if name == "CHR" {
+        return !(len(args) == 1 && hasUsing && hasNcharCs)
+    }
+    return true
+}
+
+func (p *PlSqlParserBase) isBindVariableStart() bool {
+    stream := p.GetTokenStream().(*antlr.CommonTokenStream)
+    typ := stream.LA(1)
+    return typ == PlSqlParserBINDVAR || typ == PlSqlParserCOLON
+}
+
+func (p *PlSqlParserBase) isCursorLoopExpressionNeeded() bool {
+    stream := p.GetTokenStream().(*antlr.CommonTokenStream)
+    pos := 1
+    for {
+        token := stream.LT(pos)
+        if token == nil || token.GetTokenType() == antlr.TokenEOF {
+            return true
+        }
+        text := strings.ToUpper(token.GetText())
+        if text == "IN" {
+            break
+        }
+        if text == "LOOP" || text == ";" {
+            return true
+        }
+        pos++
+        if pos > 64 {
+            return true
+        }
+    }
+    depth := 0
+    for i, guard := pos+1, 0; guard < 10000; i, guard = i+1, guard+1 {
+        token := stream.LT(i)
+        if token == nil || token.GetTokenType() == antlr.TokenEOF {
+            return true
+        }
+        text := token.GetText()
+        if text == "(" || text == "[" {
+            depth++
+            continue
+        }
+        if text == ")" || text == "]" {
+            depth--
+            continue
+        }
+        if depth != 0 {
+            continue
+        }
+        upper := strings.ToUpper(text)
+        if upper == "LOOP" {
+            return false
+        }
+        switch upper {
+        case "AND", "OR", "NOT", "MULTISET", "MEMBER", "SUBMULTISET", "IN",
+            "BETWEEN", "LIKE", "LIKEC", "LIKE2", "LIKE4", "IS", "CURSOR",
+            "=", "!=", "<>", "<", ">", "<=", ">=", "!", "^", "<->", "<=>", "<#>":
+            return true
+        }
+    }
+    return true
+}
+
+func (p *PlSqlParserBase) isTableFunctionShape() bool {
+    stream := p.GetTokenStream().(*antlr.CommonTokenStream)
+    first := stream.LT(1)
+    if first == nil {
+        return false
+    }
+    firstText := first.GetText()
+    if strings.ToUpper(firstText) == "XMLTABLE" {
+        return false
+    }
+    firstQuoted := len(firstText) >= 2 && firstText[0] == '"' && firstText[len(firstText)-1] == '"'
+    if !firstQuoted {
+        if len(firstText) == 0 {
+            return false
+        }
+        c0 := firstText[0]
+        if !((c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z')) {
+            return false
+        }
+        for j := 1; j < len(firstText); j++ {
+            c := firstText[j]
+            if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#') {
+                return false
+            }
+        }
+    }
+    second := stream.LT(2)
+    if second != nil && second.GetText() == "(" {
+        return true
+    }
+    if second != nil && second.GetText() == "." {
+        after := stream.LT(3)
+        if after == nil {
+            return false
+        }
+        text := after.GetText()
+        quoted := len(text) >= 2 && text[0] == '"' && text[len(text)-1] == '"'
+        if !quoted {
+            if len(text) == 0 {
+                return false
+            }
+            isAlpha := func(c byte) bool {
+                return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+            }
+            if text[0] != '_' && !isAlpha(text[0]) {
+                return false
+            }
+            for j := 1; j < len(text); j++ {
+                c := text[j]
+                if !(isAlpha(c) || (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#') {
+                    return false
+                }
+            }
+        }
+        fourth := stream.LT(4)
+        return fourth != nil && fourth.GetText() == "("
+    }
+    return false
+}
+
+func (p *PlSqlParserBase) isNotTableFunctionShape() bool {
+    return !p.isTableFunctionShape()
+}
+
+func (p *PlSqlParserBase) isNotDatatypeFirst() bool {
+    stream := p.GetTokenStream().(*antlr.CommonTokenStream)
+    first := stream.LT(1)
+    if first == nil {
+        return true
+    }
+    names := map[string]struct{}{
+        "BINARY_INTEGER": {}, "PLS_INTEGER": {}, "NATURAL": {}, "BINARY_FLOAT": {},
+        "BINARY_DOUBLE": {}, "NATURALN": {}, "POSITIVE": {}, "POSITIVEN": {},
+        "SIGNTYPE": {}, "SIMPLE_INTEGER": {}, "NVARCHAR2": {}, "DEC": {}, "INTEGER": {},
+        "INT": {}, "NUMERIC": {}, "SMALLINT": {}, "NUMBER": {}, "DECIMAL": {}, "DOUBLE": {},
+        "FLOAT": {}, "REAL": {}, "NCHAR": {}, "NATIONAL": {}, "LONG": {}, "CHAR": {},
+        "CHARACTER": {}, "VARCHAR2": {}, "VARCHAR": {}, "STRING": {}, "RAW": {},
+        "BOOLEAN": {}, "DATE": {}, "ROWID": {}, "UROWID": {}, "YEAR": {}, "MONTH": {},
+        "DAY": {}, "HOUR": {}, "MINUTE": {}, "SECOND": {}, "SDO_GEOMETRY": {},
+        "TIMEZONE_HOUR": {}, "TIMEZONE_MINUTE": {}, "TIMEZONE_REGION": {},
+        "TIMEZONE_ABBR": {}, "TIME": {}, "TIMESTAMP": {},
+        "TIMESTAMP_UNCONSTRAINED": {}, "TIMESTAMP_TZ_UNCONSTRAINED": {},
+        "TIMESTAMP_LTZ_UNCONSTRAINED": {}, "YMINTERVAL_UNCONSTRAINED": {},
+        "DSINTERVAL_UNCONSTRAINED": {}, "BFILE": {}, "BLOB": {}, "CLOB": {},
+        "NCLOB": {}, "MLSLABEL": {}, "XMLTYPE": {}, "JSON": {}, "VECTOR": {},
+        "INTERVAL": {}, "DOMAIN": {},
+    }
+    if _, ok := names[strings.ToUpper(first.GetText())]; !ok {
+        return true
+    }
+    next := stream.LT(2)
+    if next == nil {
+        return true
+    }
+    nextText := next.GetText()
+    return nextText == "." || strings.HasPrefix(nextText, "%")
+}

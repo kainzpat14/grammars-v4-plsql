@@ -518,3 +518,284 @@ class PlSqlParserBase(Parser):
 
     def isNotNamedIdentifierArgument(self):
         return not self.isNamedIdentifierArgument()
+
+    def isFunctionArgumentsDone(self):
+        from PlSqlParser import PlSqlParser as _Parser
+        if self._input.LA(1) != _Parser.LEFT_PAREN:
+            return True
+        return (self._input.LA(2) == _Parser.PLUS_SIGN and
+                self._input.LA(3) == _Parser.RIGHT_PAREN)
+
+    def isGeneralElementDottedChainDone(self):
+        from PlSqlParser import PlSqlParser as _Parser
+        if self._input.LA(1) != _Parser.PERIOD:
+            return True
+        nxt = self._input.LT(2)
+        if nxt is None or nxt.text is None:
+            return True
+        text = nxt.text
+        if text.startswith('"') and len(text) >= 2 and text.endswith('"'):
+            return False
+        if len(text) == 0 or not (text[0] == "_" or "A" <= text[0] <= "Z" or "a" <= text[0] <= "z"):
+            return True
+        return not all(("A" <= ch <= "Z" or "a" <= ch <= "z" or "0" <= ch <= "9"
+                        or ch in "_$#") for ch in text[1:])
+
+    def isStandardFunctionCall(self):
+        from PlSqlParser import PlSqlParser as _Parser
+        first = self._input.LT(1)
+        if first is None or first.text is None:
+            return False
+        text = first.text
+        if len(text) == 0 or not ("A" <= text[0] <= "Z" or "a" <= text[0] <= "z"):
+            return False
+        for ch in text[1:]:
+            if not ("A" <= ch <= "Z" or "a" <= ch <= "z" or "0" <= ch <= "9"
+                    or ch in "_$#"):
+                return False
+        if self._input.LA(2) != _Parser.LEFT_PAREN:
+            return False
+        depth = 0
+        i = 2
+        while True:
+            token = self._input.LT(i)
+            if token is None or token.type == Token.EOF:
+                return False
+            if token.type == _Parser.LEFT_PAREN:
+                depth += 1
+            elif token.type == _Parser.RIGHT_PAREN:
+                depth -= 1
+                if depth == 0:
+                    i += 1
+                    break
+            i += 1
+            if i > 10000:
+                return False
+        nxt = self._input.LT(i)
+        if nxt is None:
+            return False
+        if nxt.type == _Parser.LEFT_PAREN:
+            return False
+        if nxt.type == _Parser.PERIOD:
+            after = self._input.LT(i + 1)
+            if after is None:
+                return False
+            if after.type in (_Parser.COUNT, _Parser.FIRST, _Parser.LAST, _Parser.LIMIT):
+                return True
+            if after.type in (_Parser.EXISTS, _Parser.NEXT, _Parser.PRIOR):
+                return self._input.LA(i + 2) == _Parser.LEFT_PAREN
+            return False
+        return True
+
+    def isNotStandardFunctionCall(self):
+        return not self.isStandardFunctionCall()
+
+    def looksLikeSimpleCallStart(self):
+        from PlSqlParser import PlSqlParser as _Parser
+        first = self._input.LT(1)
+        if first is None or first.text is None:
+            return False
+        text = first.text
+        if len(text) == 0 or not ("A" <= text[0] <= "Z" or "a" <= text[0] <= "z"):
+            return False
+        for ch in text[1:]:
+            if not ("A" <= ch <= "Z" or "a" <= ch <= "z" or "0" <= ch <= "9"
+                    or ch in "_$#"):
+                return False
+        return self._input.LA(2) == _Parser.LEFT_PAREN
+
+    def isStandardFunctionAllowed(self):
+        from PlSqlParser import PlSqlParser as _Parser
+        if not self.looksLikeSimpleCallStart():
+            return True
+        first = self._input.LT(1)
+        if first is not None and (first.type == _Parser.REGULAR_ID or
+                (first.text is not None and len(first.text) == 1)):
+            return self.isStandardFunctionCall()
+        return True
+
+    def isNotStringFunctionCall(self):
+        from PlSqlParser import PlSqlParser as _Parser
+        first = self._input.LT(1)
+        if first is None or first.text is None:
+            return True
+        name = first.text.upper()
+        if name not in ("SUBSTR", "TO_CHAR", "DECODE", "CHR", "NVL", "TRIM", "TO_DATE"):
+            return True
+        if self._input.LA(2) != _Parser.LEFT_PAREN:
+            return True
+        args = []
+        depth = 0
+        start = 3
+        hasArrow = False
+        hasUsing = False
+        hasNcharCs = False
+        hasDefault = False
+        i = 3
+        for _ in range(10000):
+            token = self._input.LT(i)
+            if token is None or token.type == Token.EOF:
+                return True
+            text = token.text or ""
+            if text in ("(", "["):
+                depth += 1
+            elif text in (")", "]"):
+                if text == ")" and depth == 0:
+                    if i > start:
+                        args.append((start, i - 1))
+                    break
+                depth -= 1
+            elif depth == 0:
+                if text == ",":
+                    if i > start:
+                        args.append((start, i - 1))
+                    start = i + 1
+                elif text == "=" and (self._input.LT(i + 1).text or "") == ">":
+                    hasArrow = True
+                elif text.upper() == "USING":
+                    hasUsing = True
+                elif text.upper() == "NCHAR_CS":
+                    hasNcharCs = True
+                elif text.upper() == "DEFAULT":
+                    hasDefault = True
+            i += 1
+        if hasArrow or len(args) == 0:
+            return True
+        def is_quoted(t):
+            return t is not None and (t.startswith("'") or
+                (len(t) >= 2 and t[0] in ("N", "n") and t[1] == "'"))
+        if name == "NVL":
+            return len(args) != 2
+        if name == "SUBSTR":
+            return len(args) not in (2, 3)
+        if name == "DECODE":
+            return False
+        if name in ("TO_CHAR", "TO_DATE"):
+            if name == "TO_DATE" and hasDefault:
+                return True
+            if len(args) > 3:
+                return True
+            for span in args[1:]:
+                if span[0] != span[1]:
+                    return True
+                tok = self._input.LT(span[0])
+                if tok is None or not is_quoted(tok.text):
+                    return True
+            return False
+        if name == "TRIM":
+            return len(args) != 1
+        if name == "CHR":
+            return not (len(args) == 1 and hasUsing and hasNcharCs)
+        return True
+
+    def isBindVariableStart(self):
+        from PlSqlParser import PlSqlParser as _Parser
+        typ = self._input.LA(1)
+        return typ == _Parser.BINDVAR or typ == _Parser.COLON
+
+    def isCursorLoopExpressionNeeded(self):
+        from PlSqlParser import PlSqlParser as _Parser
+        pos = 1
+        while True:
+            token = self._input.LT(pos)
+            if token is None or token.type == Token.EOF:
+                return True
+            text = (token.text or "").upper()
+            if text == "IN":
+                break
+            if text in ("LOOP", ";"):
+                return True
+            pos += 1
+            if pos > 64:
+                return True
+        depth = 0
+        i = pos + 1
+        for _ in range(10000):
+            token = self._input.LT(i)
+            if token is None or token.type == Token.EOF:
+                return True
+            text = token.text or ""
+            if text in ("(", "["):
+                depth += 1
+                i += 1
+                continue
+            if text in (")", "]"):
+                depth -= 1
+                i += 1
+                continue
+            if depth == 0:
+                upper = text.upper()
+                if upper == "LOOP":
+                    return False
+                if upper in ("AND", "OR", "NOT", "MULTISET", "MEMBER", "SUBMULTISET",
+                             "IN", "BETWEEN", "LIKE", "LIKEC", "LIKE2", "LIKE4", "IS",
+                             "CURSOR", "=", "!=", "<>", "<", ">", "<=", ">=", "!", "^",
+                             "<->", "<=>", "<#>"):
+                    return True
+            i += 1
+        return True
+
+    def isTableFunctionShape(self):
+        from PlSqlParser import PlSqlParser as _Parser
+        first = self._input.LT(1)
+        if first is None:
+            return False
+        text = first.text
+        if text is None or text.upper() == "XMLTABLE":
+            return False
+        if text.startswith('"') and len(text) >= 2 and text.endswith('"'):
+            pass
+        elif len(text) == 0 or not ("A" <= text[0] <= "Z" or "a" <= text[0] <= "z"):
+            return False
+        else:
+            for ch in text[1:]:
+                if not ("A" <= ch <= "Z" or "a" <= ch <= "z" or "0" <= ch <= "9"
+                        or ch in "_$#"):
+                    return False
+        second = self._input.LT(2)
+        if second is not None and second.text == "(":
+            return True
+        if second is not None and second.text == ".":
+            after = self._input.LT(3)
+            if after is None or after.text is None:
+                return False
+            text = after.text
+            if text.startswith('"') and len(text) >= 2 and text.endswith('"'):
+                pass
+            elif len(text) == 0 or not (text[0] == "_" or "A" <= text[0] <= "Z" or "a" <= text[0] <= "z"):
+                return False
+            else:
+                for ch in text[1:]:
+                    if not ("A" <= ch <= "Z" or "a" <= ch <= "z" or "0" <= ch <= "9"
+                            or ch in "_$#"):
+                        return False
+            fourth = self._input.LT(4)
+            return fourth is not None and fourth.text == "("
+        return False
+
+    def isNotTableFunctionShape(self):
+        return not self.isTableFunctionShape()
+
+    def isNotDatatypeFirst(self):
+        first = self._input.LT(1)
+        if first is None or first.text is None:
+            return True
+        names = {
+            "BINARY_INTEGER", "PLS_INTEGER", "NATURAL", "BINARY_FLOAT", "BINARY_DOUBLE",
+            "NATURALN", "POSITIVE", "POSITIVEN", "SIGNTYPE", "SIMPLE_INTEGER", "NVARCHAR2",
+            "DEC", "INTEGER", "INT", "NUMERIC", "SMALLINT", "NUMBER", "DECIMAL", "DOUBLE",
+            "FLOAT", "REAL", "NCHAR", "NATIONAL", "LONG", "CHAR", "CHARACTER", "VARCHAR2",
+            "VARCHAR", "STRING", "RAW", "BOOLEAN", "DATE", "ROWID", "UROWID", "YEAR",
+            "MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "SDO_GEOMETRY", "TIMEZONE_HOUR",
+            "TIMEZONE_MINUTE", "TIMEZONE_REGION", "TIMEZONE_ABBR", "TIME", "TIMESTAMP",
+            "TIMESTAMP_UNCONSTRAINED", "TIMESTAMP_TZ_UNCONSTRAINED",
+            "TIMESTAMP_LTZ_UNCONSTRAINED", "YMINTERVAL_UNCONSTRAINED",
+            "DSINTERVAL_UNCONSTRAINED", "BFILE", "BLOB", "CLOB", "NCLOB", "MLSLABEL",
+            "XMLTYPE", "JSON", "VECTOR", "INTERVAL", "DOMAIN",
+        }
+        if first.text.upper() not in names:
+            return True
+        nxt = self._input.LT(2)
+        if nxt is None or nxt.text is None:
+            return True
+        return nxt.text == "." or nxt.text.startswith("%")

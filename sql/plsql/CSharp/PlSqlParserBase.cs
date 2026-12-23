@@ -653,4 +653,368 @@ public abstract class PlSqlParserBase : Parser
     {
         return !isNamedIdentifierArgument();
     }
+
+    /// <summary>True unless the next token starts another function-argument group.</summary>
+    public bool isFunctionArgumentsDone()
+    {
+        var stream = TokenStream;
+        if (stream.LA(1) != PlSqlParser.LEFT_PAREN)
+            return true;
+        return stream.LA(2) == PlSqlParser.PLUS_SIGN &&
+               stream.LA(3) == PlSqlParser.RIGHT_PAREN;
+    }
+
+    /// <summary>False while another dotted segment can continue the same general element.</summary>
+    public bool isGeneralElementDottedChainDone()
+    {
+        var stream = TokenStream;
+        if (stream.LA(1) != PlSqlParser.PERIOD)
+            return true;
+        var next = stream.LT(2);
+        string text = next == null ? null : next.Text;
+        if (text == null)
+            return true;
+        if (text.Length >= 2 && text[0] == '"' && text[text.Length - 1] == '"')
+            return false;
+        if (text.Length == 0 || !(text[0] == '_' || char.IsLetter(text[0])))
+            return true;
+        for (int i = 1; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                  (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#'))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>True when the input is a simple call that standard_function consumes.</summary>
+    public bool isStandardFunctionCall()
+    {
+        var stream = TokenStream;
+        var first = stream.LT(1);
+        string text = first == null ? null : first.Text;
+        if (string.IsNullOrEmpty(text) || !char.IsLetter(text[0]) || text[0] > 127)
+            return false;
+        for (int j = 1; j < text.Length; j++)
+        {
+            char c = text[j];
+            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                  (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#'))
+                return false;
+        }
+        if (stream.LA(2) != PlSqlParser.LEFT_PAREN)
+            return false;
+        int depth = 0;
+        int i = 2;
+        while (true)
+        {
+            var token = stream.LT(i);
+            if (token == null || token.Type == TokenConstants.EOF)
+                return false;
+            if (token.Type == PlSqlParser.LEFT_PAREN)
+                depth++;
+            else if (token.Type == PlSqlParser.RIGHT_PAREN)
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    i++;
+                    break;
+                }
+            }
+            i++;
+            if (i > 10000)
+                return false;
+        }
+        var next = stream.LT(i);
+        if (next == null)
+            return false;
+        if (next.Type == PlSqlParser.LEFT_PAREN)
+            return false;
+        if (next.Type == PlSqlParser.PERIOD)
+        {
+            var after = stream.LT(i + 1);
+            if (after == null)
+                return false;
+            if (after.Type == PlSqlParser.COUNT || after.Type == PlSqlParser.FIRST ||
+                after.Type == PlSqlParser.LAST || after.Type == PlSqlParser.LIMIT)
+                return true;
+            if (after.Type == PlSqlParser.EXISTS || after.Type == PlSqlParser.NEXT ||
+                after.Type == PlSqlParser.PRIOR)
+                return stream.LA(i + 2) == PlSqlParser.LEFT_PAREN;
+            return false;
+        }
+        return true;
+    }
+
+    public bool isNotStandardFunctionCall()
+    {
+        return !isStandardFunctionCall();
+    }
+
+
+    private bool looksLikeSimpleCallStart()
+    {
+        var stream = TokenStream;
+        var first = stream.LT(1);
+        if (first == null || first.Text == null)
+            return false;
+        string text = first.Text;
+        if (text.Length == 0 || !char.IsLetter(text[0]) || text[0] > 127)
+            return false;
+        for (int j = 1; j < text.Length; j++)
+        {
+            char c = text[j];
+            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                  (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#'))
+                return false;
+        }
+        return stream.LA(2) == PlSqlParser.LEFT_PAREN;
+    }
+
+    public bool isStandardFunctionAllowed()
+    {
+        if (!looksLikeSimpleCallStart())
+            return true;
+        var first = TokenStream.LT(1);
+        if (first != null && (first.Type == PlSqlParser.REGULAR_ID ||
+            (first.Text != null && first.Text.Length == 1)))
+            return isStandardFunctionCall();
+        return true;
+    }
+
+    private static bool IsQuotedText(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return false;
+        return text[0] == '\'' ||
+            (text.Length >= 2 && (text[0] == 'N' || text[0] == 'n') && text[1] == '\'');
+    }
+
+    public bool isNotStringFunctionCall()
+    {
+        var stream = TokenStream;
+        var first = stream.LT(1);
+        if (first == null || first.Text == null)
+            return true;
+        string name = first.Text.ToUpperInvariant();
+        if (name != "SUBSTR" && name != "TO_CHAR" && name != "DECODE" && name != "CHR" &&
+            name != "NVL" && name != "TRIM" && name != "TO_DATE")
+            return true;
+        if (stream.LA(2) != PlSqlParser.LEFT_PAREN)
+            return true;
+        var args = new System.Collections.Generic.List<int[]>();
+        int depth = 0, start = 3;
+        bool hasArrow = false, hasUsing = false, hasNcharCs = false, hasDefault = false;
+        for (int i = 3, guard = 0; guard < 10000; i++, guard++)
+        {
+            var token = stream.LT(i);
+            if (token == null || token.Type == TokenConstants.EOF)
+                return true;
+            string text = token.Text ?? "";
+            if (text == "(" || text == "[")
+                depth++;
+            else if (text == ")" || text == "]")
+            {
+                if (text == ")" && depth == 0)
+                {
+                    if (i > start)
+                        args.Add(new int[] { start, i - 1 });
+                    break;
+                }
+                depth--;
+            }
+            else if (depth == 0)
+            {
+                if (text == ",")
+                {
+                    if (i > start)
+                        args.Add(new int[] { start, i - 1 });
+                    start = i + 1;
+                }
+                else if (text == "=" && stream.LT(i + 1).Text == ">")
+                    hasArrow = true;
+                else if (text.ToUpperInvariant() == "USING")
+                    hasUsing = true;
+                else if (text.ToUpperInvariant() == "NCHAR_CS")
+                    hasNcharCs = true;
+                else if (text.ToUpperInvariant() == "DEFAULT")
+                    hasDefault = true;
+            }
+        }
+        if (hasArrow || args.Count == 0)
+            return true;
+        if (name == "NVL")
+            return args.Count != 2;
+        if (name == "SUBSTR")
+            return args.Count != 2 && args.Count != 3;
+        if (name == "DECODE")
+            return false;
+        if (name == "TO_CHAR" || name == "TO_DATE")
+        {
+            if (name == "TO_DATE" && hasDefault)
+                return true;
+            if (args.Count > 3)
+                return true;
+            for (int a = 1; a < args.Count; a++)
+            {
+                int[] span = args[a];
+                if (span[0] != span[1])
+                    return true;
+                var tok = stream.LT(span[0]);
+                if (tok == null || !IsQuotedText(tok.Text))
+                    return true;
+            }
+            return false;
+        }
+        if (name == "TRIM")
+            return args.Count != 1;
+        if (name == "CHR")
+            return !(args.Count == 1 && hasUsing && hasNcharCs);
+        return true;
+    }
+
+    public bool isBindVariableStart()
+    {
+        int type = TokenStream.LA(1);
+        return type == PlSqlParser.BINDVAR || type == PlSqlParser.COLON;
+    }
+
+    public bool isCursorLoopExpressionNeeded()
+    {
+        var stream = TokenStream;
+        int pos = 1;
+        while (true)
+        {
+            var token = stream.LT(pos);
+            if (token == null || token.Type == TokenConstants.EOF)
+                return true;
+            string text = (token.Text ?? "").ToUpperInvariant();
+            if (text == "IN")
+                break;
+            if (text == "LOOP" || text == ";")
+                return true;
+            if (++pos > 64)
+                return true;
+        }
+        int depth = 0;
+        for (int i = pos + 1, guard = 0; guard < 10000; i++, guard++)
+        {
+            var token = stream.LT(i);
+            if (token == null || token.Type == TokenConstants.EOF)
+                return true;
+            string text = token.Text ?? "";
+            if (text == "(" || text == "[")
+            {
+                depth++;
+                continue;
+            }
+            if (text == ")" || text == "]")
+            {
+                depth--;
+                continue;
+            }
+            if (depth != 0)
+                continue;
+            string upper = text.ToUpperInvariant();
+            if (upper == "LOOP")
+                return false;
+            if (upper == "AND" || upper == "OR" || upper == "NOT" || upper == "MULTISET" ||
+                upper == "MEMBER" || upper == "SUBMULTISET" || upper == "IN" ||
+                upper == "BETWEEN" || upper == "LIKE" || upper == "LIKEC" ||
+                upper == "LIKE2" || upper == "LIKE4" || upper == "IS" || upper == "CURSOR" ||
+                upper == "=" || upper == "!=" || upper == "<>" || upper == "<" ||
+                upper == ">" || upper == "<=" || upper == ">=" || upper == "!" ||
+                upper == "^" || upper == "<->" || upper == "<=>" || upper == "<#>")
+                return true;
+        }
+        return true;
+    }
+
+    public bool isTableFunctionShape()
+    {
+        var stream = TokenStream;
+        var first = stream.LT(1);
+        if (first == null)
+            return false;
+        string firstText = first.Text;
+        if (firstText == null || firstText.ToUpperInvariant() == "XMLTABLE")
+            return false;
+        if (firstText.Length >= 2 && firstText[0] == '"' && firstText[firstText.Length - 1] == '"')
+        {
+        }
+        else
+        {
+            if (firstText.Length == 0 || firstText[0] > 127 || !char.IsLetter(firstText[0]))
+                return false;
+            for (int j = 1; j < firstText.Length; j++)
+            {
+                char c = firstText[j];
+                if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                      (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#'))
+                    return false;
+            }
+        }
+        var second = stream.LT(2);
+        if (second != null && second.Text == "(")
+            return true;
+        if (second != null && second.Text == ".")
+        {
+            var after = stream.LT(3);
+            if (after == null || after.Text == null)
+                return false;
+            string text = after.Text;
+            bool quoted = text.Length >= 2 && text[0] == '"' && text[text.Length - 1] == '"';
+            if (!quoted)
+            {
+                if (text.Length == 0 || text[0] > 127 || !char.IsLetter(text[0]))
+                    return false;
+                for (int j = 1; j < text.Length; j++)
+                {
+                    char c = text[j];
+                    if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                          (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#'))
+                        return false;
+                }
+            }
+            var fourth = stream.LT(4);
+            return fourth != null && fourth.Text == "(";
+        }
+        return false;
+    }
+
+    public bool isNotTableFunctionShape()
+    {
+        return !isTableFunctionShape();
+    }
+
+    public bool isNotDatatypeFirst()
+    {
+        var stream = TokenStream;
+        var first = stream.LT(1);
+        if (first == null || first.Text == null)
+            return true;
+        var names = new System.Collections.Generic.HashSet<string>
+        {
+            "BINARY_INTEGER", "PLS_INTEGER", "NATURAL", "BINARY_FLOAT", "BINARY_DOUBLE",
+            "NATURALN", "POSITIVE", "POSITIVEN", "SIGNTYPE", "SIMPLE_INTEGER", "NVARCHAR2",
+            "DEC", "INTEGER", "INT", "NUMERIC", "SMALLINT", "NUMBER", "DECIMAL", "DOUBLE",
+            "FLOAT", "REAL", "NCHAR", "NATIONAL", "LONG", "CHAR", "CHARACTER", "VARCHAR2",
+            "VARCHAR", "STRING", "RAW", "BOOLEAN", "DATE", "ROWID", "UROWID", "YEAR",
+            "MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "SDO_GEOMETRY", "TIMEZONE_HOUR",
+            "TIMEZONE_MINUTE", "TIMEZONE_REGION", "TIMEZONE_ABBR", "TIME", "TIMESTAMP",
+            "TIMESTAMP_UNCONSTRAINED", "TIMESTAMP_TZ_UNCONSTRAINED",
+            "TIMESTAMP_LTZ_UNCONSTRAINED", "YMINTERVAL_UNCONSTRAINED",
+            "DSINTERVAL_UNCONSTRAINED", "BFILE", "BLOB", "CLOB", "NCLOB", "MLSLABEL",
+            "XMLTYPE", "JSON", "VECTOR", "INTERVAL", "DOMAIN"
+        };
+        if (!names.Contains(first.Text.ToUpperInvariant()))
+            return true;
+        var next = stream.LT(2);
+        if (next == null || next.Text == null)
+            return true;
+        return next.Text == "." || next.Text.StartsWith("%");
+    }
+
 }

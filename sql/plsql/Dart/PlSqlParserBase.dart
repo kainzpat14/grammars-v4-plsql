@@ -583,4 +583,341 @@ abstract class PlSqlParserBase extends Parser
     bool isNotNamedIdentifierArgument() {
         return !isNamedIdentifierArgument();
     }
+
+    /// True unless the next token starts another function-argument group.
+    bool isFunctionArgumentsDone() {
+        final stream = tokenStream as CommonTokenStream;
+        if (stream.LA(1) != PlSqlLexer.TOKEN_LEFT_PAREN)
+            return true;
+        return stream.LA(2) == PlSqlLexer.TOKEN_PLUS_SIGN &&
+               stream.LA(3) == PlSqlLexer.TOKEN_RIGHT_PAREN;
+    }
+
+    /// False while another dotted segment can continue the same general element.
+    bool isGeneralElementDottedChainDone() {
+        final stream = tokenStream as CommonTokenStream;
+        if (stream.LA(1) != PlSqlLexer.TOKEN_PERIOD)
+            return true;
+        final next = stream.LT(2);
+        final text = next == null ? null : next.text;
+        if (text == null)
+            return true;
+        if (text.length >= 2 && text.startsWith('"') && text.endsWith('"'))
+            return false;
+        if (text.isEmpty || !(text[0] == '_' ||
+            (text.codeUnitAt(0) >= 65 && text.codeUnitAt(0) <= 90) ||
+            (text.codeUnitAt(0) >= 97 && text.codeUnitAt(0) <= 122)))
+            return true;
+        for (int i = 1; i < text.length; i++) {
+            final c = text.codeUnitAt(i);
+            if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+                  (c >= 48 && c <= 57) || c == 95 || c == 36 || c == 35))
+                return true;
+        }
+        return false;
+    }
+
+    /// True when the input is a simple call that standard_function consumes.
+    bool isStandardFunctionCall() {
+        final stream = tokenStream as CommonTokenStream;
+        final first = stream.LT(1);
+        final text = first == null ? null : first.text;
+        if (text == null || text.isEmpty)
+            return false;
+        final c0 = text.codeUnitAt(0);
+        if (!((c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122)))
+            return false;
+        for (int j = 1; j < text.length; j++) {
+            final c = text.codeUnitAt(j);
+            if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+                  (c >= 48 && c <= 57) || c == 95 || c == 36 || c == 35))
+                return false;
+        }
+        if (stream.LA(2) != PlSqlLexer.TOKEN_LEFT_PAREN)
+            return false;
+        int depth = 0;
+        int i = 2;
+        while (true) {
+            final token = stream.LT(i);
+            if (token == null || token.type == Token.EOF)
+                return false;
+            if (token.type == PlSqlLexer.TOKEN_LEFT_PAREN) {
+                depth++;
+            } else if (token.type == PlSqlLexer.TOKEN_RIGHT_PAREN) {
+                depth--;
+                if (depth == 0) {
+                    i++;
+                    break;
+                }
+            }
+            i++;
+            if (i > 10000)
+                return false;
+        }
+        final next = stream.LT(i);
+        if (next == null)
+            return false;
+        if (next.type == PlSqlLexer.TOKEN_LEFT_PAREN)
+            return false;
+        if (next.type == PlSqlLexer.TOKEN_PERIOD) {
+            final after = stream.LT(i + 1);
+            if (after == null)
+                return false;
+            if (after.type == PlSqlLexer.TOKEN_COUNT ||
+                after.type == PlSqlLexer.TOKEN_FIRST ||
+                after.type == PlSqlLexer.TOKEN_LAST ||
+                after.type == PlSqlLexer.TOKEN_LIMIT)
+                return true;
+            if (after.type == PlSqlLexer.TOKEN_EXISTS ||
+                after.type == PlSqlLexer.TOKEN_NEXT ||
+                after.type == PlSqlLexer.TOKEN_PRIOR)
+                return stream.LA(i + 2) == PlSqlLexer.TOKEN_LEFT_PAREN;
+            return false;
+        }
+        return true;
+    }
+
+    bool isNotStandardFunctionCall() {
+        return !isStandardFunctionCall();
+    }
+
+
+    bool _looksLikeSimpleCallStart() {
+        final stream = tokenStream as CommonTokenStream;
+        final first = stream.LT(1);
+        final text = first == null ? null : first.text;
+        if (text == null || text.isEmpty)
+            return false;
+        final c0 = text.codeUnitAt(0);
+        if (!((c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122)))
+            return false;
+        for (int j = 1; j < text.length; j++) {
+            final c = text.codeUnitAt(j);
+            if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+                  (c >= 48 && c <= 57) || c == 95 || c == 36 || c == 35))
+                return false;
+        }
+        return stream.LA(2) == PlSqlLexer.TOKEN_LEFT_PAREN;
+    }
+
+    bool isStandardFunctionAllowed() {
+        if (!_looksLikeSimpleCallStart())
+            return true;
+        final first = (tokenStream as CommonTokenStream).LT(1);
+        if (first != null && (first.type == PlSqlLexer.TOKEN_REGULAR_ID ||
+            (first.text != null && first.text!.length == 1)))
+            return isStandardFunctionCall();
+        return true;
+    }
+
+    bool _isQuotedText(String? text) {
+        if (text == null || text.isEmpty)
+            return false;
+        if (text.startsWith("'"))
+            return true;
+        return text.length >= 2 && (text[0] == 'N' || text[0] == 'n') && text[1] == "'";
+    }
+
+    bool isNotStringFunctionCall() {
+        final stream = tokenStream as CommonTokenStream;
+        final first = stream.LT(1);
+        final text0 = first == null ? null : first.text;
+        if (text0 == null)
+            return true;
+        final name = text0.toUpperCase();
+        if (!["SUBSTR", "TO_CHAR", "DECODE", "CHR", "NVL", "TRIM", "TO_DATE"].contains(name))
+            return true;
+        if (stream.LA(2) != PlSqlLexer.TOKEN_LEFT_PAREN)
+            return true;
+        final args = <List<int>>[];
+        int depth = 0, start = 3;
+        bool hasArrow = false, hasUsing = false, hasNcharCs = false, hasDefault = false;
+        for (int i = 3, guard = 0; guard < 10000; i++, guard++) {
+            final token = stream.LT(i);
+            if (token == null || token.type == Token.EOF)
+                return true;
+            final text = token.text ?? "";
+            if (text == "(" || text == "[") {
+                depth++;
+            } else if (text == ")" || text == "]") {
+                if (text == ")" && depth == 0) {
+                    if (i > start)
+                        args.add([start, i - 1]);
+                    break;
+                }
+                depth--;
+            } else if (depth == 0) {
+                if (text == ",") {
+                    if (i > start)
+                        args.add([start, i - 1]);
+                    start = i + 1;
+                } else if (text == "=" && (stream.LT(i + 1)?.text ?? "") == ">") {
+                    hasArrow = true;
+                } else if (text.toUpperCase() == "USING") {
+                    hasUsing = true;
+                } else if (text.toUpperCase() == "NCHAR_CS") {
+                    hasNcharCs = true;
+                } else if (text.toUpperCase() == "DEFAULT") {
+                    hasDefault = true;
+                }
+            }
+        }
+        if (hasArrow || args.isEmpty)
+            return true;
+        if (name == "NVL")
+            return args.length != 2;
+        if (name == "SUBSTR")
+            return args.length != 2 && args.length != 3;
+        if (name == "DECODE")
+            return false;
+        if (name == "TO_CHAR" || name == "TO_DATE") {
+            if (name == "TO_DATE" && hasDefault)
+                return true;
+            if (args.length > 3)
+                return true;
+            for (int a = 1; a < args.length; a++) {
+                final span = args[a];
+                if (span[0] != span[1])
+                    return true;
+                final tok = stream.LT(span[0]);
+                if (tok == null || !_isQuotedText(tok.text))
+                    return true;
+            }
+            return false;
+        }
+        if (name == "TRIM")
+            return args.length != 1;
+        if (name == "CHR")
+            return !(args.length == 1 && hasUsing && hasNcharCs);
+        return true;
+    }
+
+    bool isBindVariableStart() {
+        final type = (tokenStream as CommonTokenStream).LA(1);
+        return type == PlSqlLexer.TOKEN_BINDVAR || type == PlSqlLexer.TOKEN_COLON;
+    }
+
+    bool isCursorLoopExpressionNeeded() {
+        final stream = tokenStream as CommonTokenStream;
+        int pos = 1;
+        while (true) {
+            final token = stream.LT(pos);
+            if (token == null || token.type == Token.EOF)
+                return true;
+            final text = (token.text ?? "").toUpperCase();
+            if (text == "IN")
+                break;
+            if (text == "LOOP" || text == ";")
+                return true;
+            pos++;
+            if (pos > 64)
+                return true;
+        }
+        int depth = 0;
+        for (int i = pos + 1, guard = 0; guard < 10000; i++, guard++) {
+            final token = stream.LT(i);
+            if (token == null || token.type == Token.EOF)
+                return true;
+            final text = token.text ?? "";
+            if (text == "(" || text == "[") {
+                depth++;
+                continue;
+            }
+            if (text == ")" || text == "]") {
+                depth--;
+                continue;
+            }
+            if (depth != 0)
+                continue;
+            final upper = text.toUpperCase();
+            if (upper == "LOOP")
+                return false;
+            if (["AND", "OR", "NOT", "MULTISET", "MEMBER", "SUBMULTISET", "IN", "BETWEEN",
+                 "LIKE", "LIKEC", "LIKE2", "LIKE4", "IS", "CURSOR", "=", "!=", "<>", "<",
+                 ">", "<=", ">=", "!", "^", "<->", "<=>", "<#>"].contains(upper))
+                return true;
+        }
+        return true;
+    }
+
+    bool isTableFunctionShape() {
+        final stream = tokenStream as CommonTokenStream;
+        final first = stream.LT(1);
+        if (first == null)
+            return false;
+        final firstText = first.text;
+        if (firstText == null || firstText.toUpperCase() == "XMLTABLE")
+            return false;
+        if (!(firstText.length >= 2 && firstText.startsWith('"') && firstText.endsWith('"'))) {
+            if (firstText.isEmpty)
+                return false;
+            final c0 = firstText.codeUnitAt(0);
+            if (!((c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122)))
+                return false;
+            for (int j = 1; j < firstText.length; j++) {
+                final c = firstText.codeUnitAt(j);
+                if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+                      (c >= 48 && c <= 57) || c == 95 || c == 36 || c == 35))
+                    return false;
+            }
+        }
+        final second = stream.LT(2);
+        if (second != null && second.text == "(")
+            return true;
+        if (second != null && second.text == ".") {
+            final after = stream.LT(3);
+            final text = after == null ? null : after.text;
+            if (text == null)
+                return false;
+            if (!(text.length >= 2 && text.startsWith('"') && text.endsWith('"'))) {
+                if (text.isEmpty)
+                    return false;
+                final c0 = text.codeUnitAt(0);
+                if (!(c0 == 95 || (c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122)))
+                    return false;
+                for (int j = 1; j < text.length; j++) {
+                    final c = text.codeUnitAt(j);
+                    if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+                          (c >= 48 && c <= 57) || c == 95 || c == 36 || c == 35))
+                        return false;
+                }
+            }
+            final fourth = stream.LT(4);
+            return fourth != null && fourth.text == "(";
+        }
+        return false;
+    }
+
+    bool isNotTableFunctionShape() {
+        return !isTableFunctionShape();
+    }
+
+    bool isNotDatatypeFirst() {
+        final stream = tokenStream as CommonTokenStream;
+        final first = stream.LT(1);
+        final text0 = first == null ? null : first.text;
+        if (text0 == null)
+            return true;
+        const names = {
+            "BINARY_INTEGER", "PLS_INTEGER", "NATURAL", "BINARY_FLOAT", "BINARY_DOUBLE",
+            "NATURALN", "POSITIVE", "POSITIVEN", "SIGNTYPE", "SIMPLE_INTEGER", "NVARCHAR2",
+            "DEC", "INTEGER", "INT", "NUMERIC", "SMALLINT", "NUMBER", "DECIMAL", "DOUBLE",
+            "FLOAT", "REAL", "NCHAR", "NATIONAL", "LONG", "CHAR", "CHARACTER", "VARCHAR2",
+            "VARCHAR", "STRING", "RAW", "BOOLEAN", "DATE", "ROWID", "UROWID", "YEAR",
+            "MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "SDO_GEOMETRY", "TIMEZONE_HOUR",
+            "TIMEZONE_MINUTE", "TIMEZONE_REGION", "TIMEZONE_ABBR", "TIME", "TIMESTAMP",
+            "TIMESTAMP_UNCONSTRAINED", "TIMESTAMP_TZ_UNCONSTRAINED",
+            "TIMESTAMP_LTZ_UNCONSTRAINED", "YMINTERVAL_UNCONSTRAINED",
+            "DSINTERVAL_UNCONSTRAINED", "BFILE", "BLOB", "CLOB", "NCLOB", "MLSLABEL",
+            "XMLTYPE", "JSON", "VECTOR", "INTERVAL", "DOMAIN"
+        };
+        if (!names.contains(text0.toUpperCase()))
+            return true;
+        final next = stream.LT(2);
+        final nextText = next == null ? null : next.text;
+        if (nextText == null)
+            return true;
+        return nextText == "." || nextText.startsWith("%");
+    }
+
 }

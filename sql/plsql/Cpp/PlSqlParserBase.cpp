@@ -488,3 +488,365 @@ bool PlSqlParserBase::isNamedIdentifierArgument() {
 bool PlSqlParserBase::isNotNamedIdentifierArgument() {
     return !isNamedIdentifierArgument();
 }
+
+bool PlSqlParserBase::isFunctionArgumentsDone() {
+    auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
+    auto *t1 = stream->LT(1);
+    if (t1->getType() != PlSqlParser::LEFT_PAREN)
+        return true;
+    auto *t2 = stream->LT(2);
+    auto *t3 = stream->LT(3);
+    return t2->getType() == PlSqlParser::PLUS_SIGN &&
+           t3->getType() == PlSqlParser::RIGHT_PAREN;
+}
+
+bool PlSqlParserBase::isGeneralElementDottedChainDone() {
+    auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
+    if (stream->LT(1)->getType() != PlSqlParser::PERIOD)
+        return true;
+    auto *next = stream->LT(2);
+    if (next == nullptr)
+        return true;
+    const std::string text = next->getText();
+    if (text.empty())
+        return true;
+    if (text.size() >= 2 && text.front() == '"' && text.back() == '"')
+        return false;
+    char c0 = text.front();
+    bool startOk = c0 == '_' || (c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z');
+    if (!startOk)
+        return true;
+    for (size_t i = 1; i < text.size(); i++) {
+        char c = text[i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+              (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#'))
+            return true;
+    }
+    return false;
+}
+
+bool PlSqlParserBase::isStandardFunctionCall() {
+    auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
+    auto *first = stream->LT(1);
+    if (first == nullptr)
+        return false;
+    const std::string text = first->getText();
+    if (text.empty())
+        return false;
+    char c0 = text.front();
+    if (!((c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z')))
+        return false;
+    for (size_t j = 1; j < text.size(); j++) {
+        char c = text[j];
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+              (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#'))
+            return false;
+    }
+    if (stream->LA(2) != PlSqlParser::LEFT_PAREN)
+        return false;
+    int depth = 0;
+    int i = 2;
+    while (true) {
+        auto *token = stream->LT(i);
+        if (token == nullptr || token->getType() == antlr4::Token::EOF)
+            return false;
+        if (token->getType() == PlSqlParser::LEFT_PAREN) {
+            depth++;
+        } else if (token->getType() == PlSqlParser::RIGHT_PAREN) {
+            depth--;
+            if (depth == 0) {
+                i++;
+                break;
+            }
+        }
+        i++;
+        if (i > 10000)
+            return false;
+    }
+    auto *next = stream->LT(i);
+    if (next == nullptr)
+        return false;
+    if (next->getType() == PlSqlParser::LEFT_PAREN)
+        return false;
+    if (next->getType() == PlSqlParser::PERIOD) {
+        auto *after = stream->LT(i + 1);
+        if (after == nullptr)
+            return false;
+        int at = after->getType();
+        if (at == PlSqlParser::COUNT || at == PlSqlParser::FIRST ||
+            at == PlSqlParser::LAST || at == PlSqlParser::LIMIT)
+            return true;
+        if (at == PlSqlParser::EXISTS || at == PlSqlParser::NEXT ||
+            at == PlSqlParser::PRIOR)
+            return stream->LA(i + 2) == PlSqlParser::LEFT_PAREN;
+        return false;
+    }
+    return true;
+}
+
+bool PlSqlParserBase::isNotStandardFunctionCall() {
+    return !isStandardFunctionCall();
+}
+
+static std::string upperAscii(const std::string &text) {
+    std::string out = text;
+    for (auto &c : out)
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return out;
+}
+
+static bool quotedStringText(const std::string &text) {
+    if (text.empty())
+        return false;
+    if (text.front() == '\'')
+        return true;
+    return text.size() >= 2 && (text[0] == 'N' || text[0] == 'n') && text[1] == '\'';
+}
+
+bool PlSqlParserBase::looksLikeSimpleCallStart() {
+    auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
+    auto *first = stream->LT(1);
+    if (first == nullptr)
+        return false;
+    std::string text = first->getText();
+    if (text.empty())
+        return false;
+    char c0 = text.front();
+    if (!((c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z')))
+        return false;
+    for (size_t i = 1; i < text.size(); i++) {
+        char c = text[i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+              (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#'))
+            return false;
+    }
+    return stream->LA(2) == PlSqlParser::LEFT_PAREN;
+}
+
+bool PlSqlParserBase::isStandardFunctionAllowed() {
+    if (!looksLikeSimpleCallStart())
+        return true;
+    auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
+    auto *first = stream->LT(1);
+    if (first != nullptr && (first->getType() == PlSqlParser::REGULAR_ID ||
+        first->getText().size() == 1))
+        return isStandardFunctionCall();
+    return true;
+}
+
+bool PlSqlParserBase::isNotStringFunctionCall() {
+    auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
+    auto *first = stream->LT(1);
+    if (first == nullptr)
+        return true;
+    std::string name = upperAscii(first->getText());
+    if (name != "SUBSTR" && name != "TO_CHAR" && name != "DECODE" && name != "CHR" &&
+        name != "NVL" && name != "TRIM" && name != "TO_DATE")
+        return true;
+    if (stream->LA(2) != PlSqlParser::LEFT_PAREN)
+        return true;
+    std::vector<std::pair<int,int>> args;
+    int depth = 0, start = 3;
+    bool hasArrow = false, hasUsing = false, hasNcharCs = false, hasDefault = false;
+    for (int i = 3, guard = 0; guard < 10000; i++, guard++) {
+        auto *token = stream->LT(i);
+        if (token == nullptr || token->getType() == antlr4::Token::EOF)
+            return true;
+        std::string text = token->getText();
+        if (text == "(" || text == "[") {
+            depth++;
+        } else if (text == ")" || text == "]") {
+            if (text == ")" && depth == 0) {
+                if (i > start)
+                    args.emplace_back(start, i - 1);
+                break;
+            }
+            depth--;
+        } else if (depth == 0) {
+            if (text == ",") {
+                if (i > start)
+                    args.emplace_back(start, i - 1);
+                start = i + 1;
+            } else if (text == "=" && stream->LT(i + 1)->getText() == ">") {
+                hasArrow = true;
+            } else {
+                std::string upper = upperAscii(text);
+                if (upper == "USING")
+                    hasUsing = true;
+                else if (upper == "NCHAR_CS")
+                    hasNcharCs = true;
+                else if (upper == "DEFAULT")
+                    hasDefault = true;
+            }
+        }
+    }
+    if (hasArrow || args.empty())
+        return true;
+    if (name == "NVL")
+        return args.size() != 2;
+    if (name == "SUBSTR")
+        return args.size() != 2 && args.size() != 3;
+    if (name == "DECODE")
+        return false;
+    if (name == "TO_CHAR" || name == "TO_DATE") {
+        if (name == "TO_DATE" && hasDefault)
+            return true;
+        if (args.size() > 3)
+            return true;
+        for (size_t a = 1; a < args.size(); a++) {
+            auto span = args[a];
+            if (span.first != span.second)
+                return true;
+            auto *tok = stream->LT(span.first);
+            if (tok == nullptr || !quotedStringText(tok->getText()))
+                return true;
+        }
+        return false;
+    }
+    if (name == "TRIM")
+        return args.size() != 1;
+    if (name == "CHR")
+        return !(args.size() == 1 && hasUsing && hasNcharCs);
+    return true;
+}
+
+bool PlSqlParserBase::isBindVariableStart() {
+    auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
+    int type = stream->LA(1);
+    return type == PlSqlParser::BINDVAR || type == PlSqlParser::COLON;
+}
+
+bool PlSqlParserBase::isCursorLoopExpressionNeeded() {
+    auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
+    int pos = 1;
+    while (true) {
+        auto *token = stream->LT(pos);
+        if (token == nullptr || token->getType() == antlr4::Token::EOF)
+            return true;
+        std::string text = upperAscii(token->getText());
+        if (text == "IN")
+            break;
+        if (text == "LOOP" || text == ";")
+            return true;
+        if (++pos > 64)
+            return true;
+    }
+    int depth = 0;
+    for (int i = pos + 1, guard = 0; guard < 10000; i++, guard++) {
+        auto *token = stream->LT(i);
+        if (token == nullptr || token->getType() == antlr4::Token::EOF)
+            return true;
+        std::string text = token->getText();
+        if (text == "(" || text == "[") {
+            depth++;
+            continue;
+        }
+        if (text == ")" || text == "]") {
+            depth--;
+            continue;
+        }
+        if (depth != 0)
+            continue;
+        std::string upper = upperAscii(text);
+        if (upper == "LOOP")
+            return false;
+        if (upper == "AND" || upper == "OR" || upper == "NOT" || upper == "MULTISET" ||
+            upper == "MEMBER" || upper == "SUBMULTISET" || upper == "IN" ||
+            upper == "BETWEEN" || upper == "LIKE" || upper == "LIKEC" ||
+            upper == "LIKE2" || upper == "LIKE4" || upper == "IS" || upper == "CURSOR" ||
+            upper == "=" || upper == "!=" || upper == "<>" || upper == "<" ||
+            upper == ">" || upper == "<=" || upper == ">=" || upper == "!" ||
+            upper == "^" || upper == "<->" || upper == "<=>" || upper == "<#>")
+            return true;
+    }
+    return true;
+}
+
+bool PlSqlParserBase::isTableFunctionShape() {
+    auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
+    auto *first = stream->LT(1);
+    if (first == nullptr)
+        return false;
+    std::string firstText = first->getText();
+    if (upperAscii(firstText) == "XMLTABLE")
+        return false;
+    bool firstQuoted = firstText.size() >= 2 && firstText.front() == '"' && firstText.back() == '"';
+    if (!firstQuoted) {
+        if (firstText.empty())
+            return false;
+        char c0 = firstText.front();
+        if (!((c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z')))
+            return false;
+        for (size_t j = 1; j < firstText.size(); j++) {
+            char c = firstText[j];
+            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                  (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#'))
+                return false;
+        }
+    }
+    auto *second = stream->LT(2);
+    if (second != nullptr && second->getText() == "(")
+        return true;
+    if (second != nullptr && second->getText() == ".") {
+        auto *after = stream->LT(3);
+        if (after == nullptr)
+            return false;
+        std::string text = after->getText();
+        bool quoted = text.size() >= 2 && text.front() == '"' && text.back() == '"';
+        if (!quoted) {
+            if (text.empty())
+                return false;
+            char c0 = text.front();
+            if (!(c0 == '_' || (c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z')))
+                return false;
+            for (size_t j = 1; j < text.size(); j++) {
+                char c = text[j];
+                if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                      (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#'))
+                    return false;
+            }
+        }
+        auto *fourth = stream->LT(4);
+        return fourth != nullptr && fourth->getText() == "(";
+    }
+    return false;
+}
+
+bool PlSqlParserBase::isNotTableFunctionShape() {
+    return !isTableFunctionShape();
+}
+
+bool PlSqlParserBase::isNotDatatypeFirst() {
+    auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
+    auto *first = stream->LT(1);
+    if (first == nullptr)
+        return true;
+    std::string name = upperAscii(first->getText());
+    static const char* names[] = {
+        "BINARY_INTEGER", "PLS_INTEGER", "NATURAL", "BINARY_FLOAT", "BINARY_DOUBLE",
+        "NATURALN", "POSITIVE", "POSITIVEN", "SIGNTYPE", "SIMPLE_INTEGER", "NVARCHAR2",
+        "DEC", "INTEGER", "INT", "NUMERIC", "SMALLINT", "NUMBER", "DECIMAL", "DOUBLE",
+        "FLOAT", "REAL", "NCHAR", "NATIONAL", "LONG", "CHAR", "CHARACTER", "VARCHAR2",
+        "VARCHAR", "STRING", "RAW", "BOOLEAN", "DATE", "ROWID", "UROWID", "YEAR",
+        "MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "SDO_GEOMETRY", "TIMEZONE_HOUR",
+        "TIMEZONE_MINUTE", "TIMEZONE_REGION", "TIMEZONE_ABBR", "TIME", "TIMESTAMP",
+        "TIMESTAMP_UNCONSTRAINED", "TIMESTAMP_TZ_UNCONSTRAINED",
+        "TIMESTAMP_LTZ_UNCONSTRAINED", "YMINTERVAL_UNCONSTRAINED",
+        "DSINTERVAL_UNCONSTRAINED", "BFILE", "BLOB", "CLOB", "NCLOB", "MLSLABEL",
+        "XMLTYPE", "JSON", "VECTOR", "INTERVAL", "DOMAIN"
+    };
+    bool found = false;
+    for (const char *n : names) {
+        if (name == n) {
+            found = true;
+            break;
+        }
+    }
+    if (!found)
+        return true;
+    auto *next = stream->LT(2);
+    if (next == nullptr)
+        return true;
+    std::string nextText = next->getText();
+    return nextText == "." || (!nextText.empty() && nextText.front() == '%');
+}

@@ -5,6 +5,8 @@
 #include <cctype>
 #include <initializer_list>
 #include <string>
+#include <utility>
+#include <vector>
 
 class PlSqlParserBase : public antlr4::Parser
 {
@@ -167,6 +169,19 @@ class PlSqlParserBase : public antlr4::Parser
 
     // True unless the input starts with a simple identifier named argument.
     bool isNotNamedIdentifierArgument();
+
+    bool isFunctionArgumentsDone();
+    bool isGeneralElementDottedChainDone();
+    bool isStandardFunctionCall();
+    bool isNotStandardFunctionCall();
+    bool looksLikeSimpleCallStart();
+    bool isStandardFunctionAllowed();
+    bool isNotStringFunctionCall();
+    bool isBindVariableStart();
+    bool isCursorLoopExpressionNeeded();
+    bool isTableFunctionShape();
+    bool isNotTableFunctionShape();
+    bool isNotDatatypeFirst();
 
   private:
     bool isProtectedStandardSpec(int expectedRule);

@@ -587,4 +587,284 @@ export default class PlSqlParserBase extends antlr4.Parser {
   isNotNamedIdentifierArgument() {
     return !this.isNamedIdentifierArgument();
   }
+
+  /** True unless the next token starts another function-argument group. */
+  isFunctionArgumentsDone() {
+    const stream = this.getTokenStream();
+    if (stream.LA(1) !== PlSqlLexer.LEFT_PAREN)
+      return true;
+    return stream.LA(2) === PlSqlLexer.PLUS_SIGN &&
+           stream.LA(3) === PlSqlLexer.RIGHT_PAREN;
+  }
+
+  /** False while another dotted segment can continue the same general element. */
+  isGeneralElementDottedChainDone() {
+    const stream = this.getTokenStream();
+    if (stream.LA(1) !== PlSqlLexer.PERIOD)
+      return true;
+    const next = stream.LT(2);
+    if (next == null || next.text == null)
+      return true;
+    const text = next.text;
+    return !/^(?:[A-Za-z_][A-Za-z0-9_$#]*|".*")$/.test(text);
+  }
+
+  /** True when the input is a simple call that standard_function consumes. */
+  isStandardFunctionCall() {
+    const stream = this.getTokenStream();
+    const first = stream.LT(1);
+    if (first == null || first.text == null)
+      return false;
+    const text = first.text;
+    if (!/^[A-Za-z][A-Za-z0-9_$#]*$/.test(text))
+      return false;
+    if (stream.LA(2) !== PlSqlLexer.LEFT_PAREN)
+      return false;
+    let depth = 0;
+    let i = 2;
+    while (true) {
+      const token = stream.LT(i);
+      if (token == null || token.type === antlr4.Token.EOF)
+        return false;
+      if (token.type === PlSqlLexer.LEFT_PAREN) {
+        depth++;
+      } else if (token.type === PlSqlLexer.RIGHT_PAREN) {
+        depth--;
+        if (depth === 0) {
+          i++;
+          break;
+        }
+      }
+      i++;
+      if (i > 10000)
+        return false;
+    }
+    const next = stream.LT(i);
+    if (next == null)
+      return false;
+    if (next.type === PlSqlLexer.LEFT_PAREN)
+      return false;
+    if (next.type === PlSqlLexer.PERIOD) {
+      const after = stream.LT(i + 1);
+      if (after == null)
+        return false;
+      if (after.type === PlSqlLexer.COUNT || after.type === PlSqlLexer.FIRST ||
+          after.type === PlSqlLexer.LAST || after.type === PlSqlLexer.LIMIT)
+        return true;
+      if (after.type === PlSqlLexer.EXISTS || after.type === PlSqlLexer.NEXT ||
+          after.type === PlSqlLexer.PRIOR)
+        return stream.LA(i + 2) === PlSqlLexer.LEFT_PAREN;
+      return false;
+    }
+    return true;
+  }
+
+  isNotStandardFunctionCall() {
+    return !this.isStandardFunctionCall();
+  }
+
+
+  looksLikeSimpleCallStart() {
+    const stream = this.getTokenStream();
+    const first = stream.LT(1);
+    if (first == null || first.text == null)
+      return false;
+    if (!/^[A-Za-z][A-Za-z0-9_$#]*$/.test(first.text))
+      return false;
+    return stream.LA(2) === PlSqlLexer.LEFT_PAREN;
+  }
+
+  isStandardFunctionAllowed() {
+    if (!this.looksLikeSimpleCallStart())
+      return true;
+    const first = this.getTokenStream().LT(1);
+    if (first != null && (first.type === PlSqlLexer.REGULAR_ID ||
+        (first.text != null && first.text.length === 1)))
+      return this.isStandardFunctionCall();
+    return true;
+  }
+
+  isNotStringFunctionCall() {
+    const stream = this.getTokenStream();
+    const first = stream.LT(1);
+    if (first == null || first.text == null)
+      return true;
+    const name = first.text.toUpperCase();
+    if (["SUBSTR", "TO_CHAR", "DECODE", "CHR", "NVL", "TRIM", "TO_DATE"].indexOf(name) < 0)
+      return true;
+    if (stream.LA(2) !== PlSqlLexer.LEFT_PAREN)
+      return true;
+    const args = [];
+    let depth = 0;
+    let start = 3;
+    let hasArrow = false;
+    let hasUsing = false;
+    let hasNcharCs = false;
+    let hasDefault = false;
+    for (let i = 3, guard = 0; guard < 10000; i++, guard++) {
+      const token = stream.LT(i);
+      if (token == null || token.type === antlr4.Token.EOF)
+        return true;
+      const text = token.text ?? "";
+      if (text === "(" || text === "[") {
+        depth++;
+      } else if (text === ")" || text === "]") {
+        if (text === ")" && depth === 0) {
+          if (i > start)
+            args.push([start, i - 1]);
+          break;
+        }
+        depth--;
+      } else if (depth === 0) {
+        if (text === ",") {
+          if (i > start)
+            args.push([start, i - 1]);
+          start = i + 1;
+        } else if (text === "=" && (stream.LT(i + 1).text ?? "") === ">") {
+          hasArrow = true;
+        } else if (text.toUpperCase() === "USING") {
+          hasUsing = true;
+        } else if (text.toUpperCase() === "NCHAR_CS") {
+          hasNcharCs = true;
+        } else if (text.toUpperCase() === "DEFAULT") {
+          hasDefault = true;
+        }
+      }
+    }
+    if (hasArrow || args.length === 0)
+      return true;
+    const isQuoted = (t) => t != null && (t.charAt(0) === "'" ||
+      (t.length >= 2 && (t.charAt(0) === "N" || t.charAt(0) === "n") && t.charAt(1) === "'"));
+    if (name === "NVL")
+      return args.length !== 2;
+    if (name === "SUBSTR")
+      return args.length !== 2 && args.length !== 3;
+    if (name === "DECODE")
+      return false;
+    if (name === "TO_CHAR" || name === "TO_DATE") {
+      if (name === "TO_DATE" && hasDefault)
+        return true;
+      if (args.length > 3)
+        return true;
+      for (let a = 1; a < args.length; a++) {
+        const span = args[a];
+        if (span[0] !== span[1])
+          return true;
+        const tok = stream.LT(span[0]);
+        if (tok == null || !isQuoted(tok.text))
+          return true;
+      }
+      return false;
+    }
+    if (name === "TRIM")
+      return args.length !== 1;
+    if (name === "CHR")
+      return !(args.length === 1 && hasUsing && hasNcharCs);
+    return true;
+  }
+
+  isBindVariableStart() {
+    const type = this.getTokenStream().LA(1);
+    return type === PlSqlLexer.BINDVAR || type === PlSqlLexer.COLON;
+  }
+
+  isCursorLoopExpressionNeeded() {
+    const stream = this.getTokenStream();
+    let pos = 1;
+    while (true) {
+      const token = stream.LT(pos);
+      if (token == null || token.type === antlr4.Token.EOF)
+        return true;
+      const text = (token.text ?? "").toUpperCase();
+      if (text === "IN")
+        break;
+      if (text === "LOOP" || text === ";")
+        return true;
+      pos++;
+      if (pos > 64)
+        return true;
+    }
+    let depth = 0;
+    for (let i = pos + 1, guard = 0; guard < 10000; i++, guard++) {
+      const token = stream.LT(i);
+      if (token == null || token.type === antlr4.Token.EOF)
+        return true;
+      const text = token.text ?? "";
+      if (text === "(" || text === "[") {
+        depth++;
+        continue;
+      }
+      if (text === ")" || text === "]") {
+        depth--;
+        continue;
+      }
+      if (depth !== 0)
+        continue;
+      const upper = text.toUpperCase();
+      if (upper === "LOOP")
+        return false;
+      if (["AND", "OR", "NOT", "MULTISET", "MEMBER", "SUBMULTISET", "IN", "BETWEEN",
+           "LIKE", "LIKEC", "LIKE2", "LIKE4", "IS", "CURSOR", "=", "!=", "<>", "<",
+           ">", "<=", ">=", "!", "^", "<->", "<=>", "<#>"].indexOf(upper) >= 0)
+        return true;
+    }
+    return true;
+  }
+
+  isTableFunctionShape() {
+    const stream = this.getTokenStream();
+    const first = stream.LT(1);
+    if (first == null)
+      return false;
+    const firstText = first.text;
+    if (firstText == null || firstText.toUpperCase() === "XMLTABLE")
+      return false;
+    if (!/^(?:[A-Za-z][A-Za-z0-9_$#]*|".*")$/.test(firstText))
+      return false;
+    const second = stream.LT(2);
+    if (second != null && second.text === "(")
+      return true;
+    if (second != null && second.text === ".") {
+      const after = stream.LT(3);
+      if (after == null)
+        return false;
+      const at = after.text ?? "";
+      if (!/^(?:[A-Za-z_][A-Za-z0-9_$#]*|".*")$/.test(at))
+        return false;
+      const fourth = stream.LT(4);
+      return fourth != null && fourth.text === "(";
+    }
+    return false;
+  }
+
+  isNotTableFunctionShape() {
+    return !this.isTableFunctionShape();
+  }
+
+  isNotDatatypeFirst() {
+    const stream = this.getTokenStream();
+    const first = stream.LT(1);
+    if (first == null || first.text == null)
+      return true;
+    const names = new Set([
+      "BINARY_INTEGER", "PLS_INTEGER", "NATURAL", "BINARY_FLOAT", "BINARY_DOUBLE",
+      "NATURALN", "POSITIVE", "POSITIVEN", "SIGNTYPE", "SIMPLE_INTEGER", "NVARCHAR2",
+      "DEC", "INTEGER", "INT", "NUMERIC", "SMALLINT", "NUMBER", "DECIMAL", "DOUBLE",
+      "FLOAT", "REAL", "NCHAR", "NATIONAL", "LONG", "CHAR", "CHARACTER", "VARCHAR2",
+      "VARCHAR", "STRING", "RAW", "BOOLEAN", "DATE", "ROWID", "UROWID", "YEAR",
+      "MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "SDO_GEOMETRY", "TIMEZONE_HOUR",
+      "TIMEZONE_MINUTE", "TIMEZONE_REGION", "TIMEZONE_ABBR", "TIME", "TIMESTAMP",
+      "TIMESTAMP_UNCONSTRAINED", "TIMESTAMP_TZ_UNCONSTRAINED",
+      "TIMESTAMP_LTZ_UNCONSTRAINED", "YMINTERVAL_UNCONSTRAINED",
+      "DSINTERVAL_UNCONSTRAINED", "BFILE", "BLOB", "CLOB", "NCLOB", "MLSLABEL",
+      "XMLTYPE", "JSON", "VECTOR", "INTERVAL", "DOMAIN"
+    ]);
+    if (!names.has(first.text.toUpperCase()))
+      return true;
+    const next = stream.LT(2);
+    if (next == null || next.text == null)
+      return true;
+    return next.text === "." || next.text.startsWith("%");
+  }
+
 }
