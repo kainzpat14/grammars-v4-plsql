@@ -599,14 +599,17 @@ abstract class PlSqlParserBase extends Parser
         if (stream.LA(1) != PlSqlLexer.TOKEN_PERIOD)
             return true;
         final next = stream.LT(2);
-        final text = next == null ? null : next.text;
-        if (text == null)
+        if (next == null || next.text == null)
             return true;
+        if (isCollectionMethodName(next.type) && isDirectCollectionMethodCallExpression())
+            return true;
+        final text = next.text!;
         if (text.length >= 2 && text.startsWith('"') && text.endsWith('"'))
             return false;
-        if (text.isEmpty || !(text[0] == '_' ||
-            (text.codeUnitAt(0) >= 65 && text.codeUnitAt(0) <= 90) ||
-            (text.codeUnitAt(0) >= 97 && text.codeUnitAt(0) <= 122)))
+        if (text.isEmpty)
+            return true;
+        final c0 = text.codeUnitAt(0);
+        if (!(c0 == 95 || (c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122)))
             return true;
         for (int i = 1; i < text.length; i++) {
             final c = text.codeUnitAt(i);
@@ -618,6 +621,45 @@ abstract class PlSqlParserBase extends Parser
     }
 
     /// True when the input is a simple call that standard_function consumes.
+    int skipBalancedTokens(int index, int openType, int closeType) {
+        final stream = tokenStream as CommonTokenStream;
+        int depth = 0;
+        for (int i = index, guard = 0; guard < 10000; i++, guard++) {
+            final token = stream.LT(i);
+            if (token == null || token.type == Token.EOF)
+                return -1;
+            if (token.type == openType) {
+                depth++;
+            } else if (token.type == closeType) {
+                depth--;
+                if (depth == 0)
+                    return i + 1;
+            }
+        }
+        return -1;
+    }
+
+    bool standardFunctionSuffixAllowed(int pos) {
+        final stream = tokenStream as CommonTokenStream;
+        final token = stream.LT(pos);
+        if (token == null || token.type == Token.EOF)
+            return true;
+        if (token.type == PlSqlLexer.TOKEN_LEFT_BRACKET) {
+            final after = skipBalancedTokens(pos, PlSqlLexer.TOKEN_LEFT_BRACKET,
+                PlSqlLexer.TOKEN_RIGHT_BRACKET);
+            if (after < 0)
+                return false;
+            final following = stream.LT(after);
+            if (following == null || following.type == Token.EOF)
+                return true;
+            return following.type != PlSqlLexer.TOKEN_PERIOD &&
+                following.type != PlSqlLexer.TOKEN_LEFT_PAREN &&
+                following.type != PlSqlLexer.TOKEN_LEFT_BRACKET;
+        }
+        return token.type != PlSqlLexer.TOKEN_PERIOD &&
+            token.type != PlSqlLexer.TOKEN_LEFT_PAREN;
+    }
+
     bool isStandardFunctionCall() {
         final stream = tokenStream as CommonTokenStream;
         final first = stream.LT(1);
@@ -635,49 +677,46 @@ abstract class PlSqlParserBase extends Parser
         }
         if (stream.LA(2) != PlSqlLexer.TOKEN_LEFT_PAREN)
             return false;
-        int depth = 0;
-        int i = 2;
-        while (true) {
-            final token = stream.LT(i);
-            if (token == null || token.type == Token.EOF)
-                return false;
-            if (token.type == PlSqlLexer.TOKEN_LEFT_PAREN) {
-                depth++;
-            } else if (token.type == PlSqlLexer.TOKEN_RIGHT_PAREN) {
-                depth--;
-                if (depth == 0) {
-                    i++;
-                    break;
-                }
-            }
-            i++;
-            if (i > 10000)
+        int pos = skipBalancedTokens(2, PlSqlLexer.TOKEN_LEFT_PAREN,
+            PlSqlLexer.TOKEN_RIGHT_PAREN);
+        if (pos < 0)
+            return false;
+        if (stream.LA(pos) == PlSqlLexer.TOKEN_KEEP &&
+            stream.LA(pos + 1) == PlSqlLexer.TOKEN_LEFT_PAREN) {
+            pos = skipBalancedTokens(pos + 1, PlSqlLexer.TOKEN_LEFT_PAREN,
+                PlSqlLexer.TOKEN_RIGHT_PAREN);
+            if (pos < 0)
                 return false;
         }
-        final next = stream.LT(i);
+        final next = stream.LT(pos);
         if (next == null)
             return false;
-        if (next.type == PlSqlLexer.TOKEN_LEFT_PAREN)
-            return false;
-        if (next.type == PlSqlLexer.TOKEN_PERIOD) {
-            final after = stream.LT(i + 1);
+        final nextType = next.type;
+        if (nextType == PlSqlLexer.TOKEN_PERIOD) {
+            final after = stream.LT(pos + 1);
             if (after == null)
                 return false;
-            if (after.type == PlSqlLexer.TOKEN_COUNT ||
-                after.type == PlSqlLexer.TOKEN_FIRST ||
-                after.type == PlSqlLexer.TOKEN_LAST ||
-                after.type == PlSqlLexer.TOKEN_LIMIT) {
-                final following = stream.LA(i + 2);
-                return following != PlSqlLexer.TOKEN_LEFT_PAREN &&
-                    following != PlSqlLexer.TOKEN_PERIOD;
+            final afterType = after.type;
+            if (isCollectionMethodName(afterType) && isDirectCollectionMethodCallExpression())
+                return true;
+            if (afterType == PlSqlLexer.TOKEN_COUNT || afterType == PlSqlLexer.TOKEN_FIRST ||
+                afterType == PlSqlLexer.TOKEN_LAST || afterType == PlSqlLexer.TOKEN_LIMIT)
+                return standardFunctionSuffixAllowed(pos + 2);
+            if (afterType == PlSqlLexer.TOKEN_EXISTS || afterType == PlSqlLexer.TOKEN_NEXT ||
+                afterType == PlSqlLexer.TOKEN_PRIOR) {
+                if (stream.LA(pos + 2) != PlSqlLexer.TOKEN_LEFT_PAREN)
+                    return false;
+                final afterMethod = skipBalancedTokens(pos + 2,
+                    PlSqlLexer.TOKEN_LEFT_PAREN, PlSqlLexer.TOKEN_RIGHT_PAREN);
+                if (afterMethod < 0)
+                    return false;
+                return standardFunctionSuffixAllowed(afterMethod);
             }
-            if (after.type == PlSqlLexer.TOKEN_EXISTS ||
-                after.type == PlSqlLexer.TOKEN_NEXT ||
-                after.type == PlSqlLexer.TOKEN_PRIOR)
-                return stream.LA(i + 2) == PlSqlLexer.TOKEN_LEFT_PAREN;
             return false;
         }
-        return true;
+        if (nextType == PlSqlLexer.TOKEN_LEFT_PAREN)
+            return false;
+        return standardFunctionSuffixAllowed(pos);
     }
 
     bool isNotStandardFunctionCall() {
@@ -721,83 +760,143 @@ abstract class PlSqlParserBase extends Parser
         return text.length >= 2 && (text[0] == 'N' || text[0] == 'n') && text[1] == "'";
     }
 
+    bool isSimpleExpressionToken(Token? token) {
+        if (token == null || token.text == null)
+            return false;
+        final t = token.type;
+        if (t == PlSqlLexer.TOKEN_UNSIGNED_INTEGER ||
+            t == PlSqlLexer.TOKEN_APPROXIMATE_NUM_LIT ||
+            t == PlSqlLexer.TOKEN_CHAR_STRING ||
+            t == PlSqlLexer.TOKEN_NATIONAL_CHAR_STRING_LIT ||
+            t == PlSqlLexer.TOKEN_NULL_ || t == PlSqlLexer.TOKEN_TRUE ||
+            t == PlSqlLexer.TOKEN_FALSE || t == PlSqlLexer.TOKEN_DBTIMEZONE ||
+            t == PlSqlLexer.TOKEN_SESSIONTIMEZONE || t == PlSqlLexer.TOKEN_MINVALUE ||
+            t == PlSqlLexer.TOKEN_MAXVALUE || t == PlSqlLexer.TOKEN_DEFAULT ||
+            t == PlSqlLexer.TOKEN_BINDVAR || t == PlSqlLexer.TOKEN_DELIMITED_ID)
+            return true;
+        final text = token.text!;
+        if (text.isEmpty)
+            return false;
+        final c0 = text.codeUnitAt(0);
+        if (!((c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122)))
+            return false;
+        for (int i = 1; i < text.length; i++) {
+            final c = text.codeUnitAt(i);
+            if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+                  (c >= 48 && c <= 57) || c == 95 || c == 36 || c == 35))
+                return false;
+        }
+        return true;
+    }
+
     bool isNotStringFunctionCall() {
         final stream = tokenStream as CommonTokenStream;
         final first = stream.LT(1);
-        final text0 = first == null ? null : first.text;
-        if (text0 == null)
+        final firstText = first == null ? null : first.text;
+        if (firstText == null)
             return true;
-        final name = text0.toUpperCase();
+        final name = firstText.toUpperCase();
         if (!["SUBSTR", "TO_CHAR", "DECODE", "CHR", "NVL", "TRIM", "TO_DATE"].contains(name))
             return true;
         if (stream.LA(2) != PlSqlLexer.TOKEN_LEFT_PAREN)
             return true;
         final args = <List<int>>[];
-        int depth = 0, start = 3;
-        bool hasArrow = false, hasUsing = false, hasNcharCs = false, hasDefault = false;
+        int start = 3;
         for (int i = 3, guard = 0; guard < 10000; i++, guard++) {
             final token = stream.LT(i);
             if (token == null || token.type == Token.EOF)
                 return true;
-            final text = token.text ?? "";
-            if (text == "(" || text == "[") {
-                depth++;
-            } else if (text == ")" || text == "]") {
-                if (text == ")" && depth == 0) {
-                    if (i > start)
-                        args.add([start, i - 1]);
-                    break;
-                }
-                depth--;
-            } else if (depth == 0) {
-                if (text == ",") {
-                    if (i > start)
-                        args.add([start, i - 1]);
-                    start = i + 1;
-                } else if (text == "=" && (stream.LT(i + 1)?.text ?? "") == ">") {
-                    hasArrow = true;
-                } else if (text.toUpperCase() == "USING") {
-                    hasUsing = true;
-                } else if (text.toUpperCase() == "NCHAR_CS") {
-                    hasNcharCs = true;
-                } else if (text.toUpperCase() == "DEFAULT") {
-                    hasDefault = true;
-                }
+            final tt = token.type;
+            if (tt == PlSqlLexer.TOKEN_LEFT_PAREN ||
+                tt == PlSqlLexer.TOKEN_LEFT_BRACKET ||
+                tt == PlSqlLexer.TOKEN_RIGHT_BRACKET)
+                return true;
+            if (tt == PlSqlLexer.TOKEN_RIGHT_PAREN) {
+                if (i > start)
+                    args.add([start, i - 1]);
+                break;
+            }
+            if (tt == PlSqlLexer.TOKEN_COMMA) {
+                if (i > start)
+                    args.add([start, i - 1]);
+                start = i + 1;
             }
         }
-        if (hasArrow || args.isEmpty)
+        if (args.isEmpty)
             return true;
-        if (name == "NVL")
-            return args.length != 2;
-        if (name == "SUBSTR")
-            return args.length != 2 && args.length != 3;
-        if (name == "DECODE")
-            return false;
-        if (name == "TO_CHAR" || name == "TO_DATE") {
-            if (name == "TO_DATE" && hasDefault)
+        if (name == "CHR") {
+            if (args.length != 1)
                 return true;
+            final span = args[0];
+            if (span[1] - span[0] != 2)
+                return true;
+            final expr = stream.LT(span[0]);
+            final usingTok = stream.LT(span[0] + 1);
+            final nchar = stream.LT(span[0] + 2);
+            if (expr == null || usingTok == null || nchar == null)
+                return true;
+            if (!isSimpleExpressionToken(expr) ||
+                usingTok.type != PlSqlLexer.TOKEN_USING ||
+                nchar.type != PlSqlLexer.TOKEN_NCHAR_CS)
+                return true;
+            return false;
+        }
+        if (name == "TO_CHAR" || name == "TO_DATE") {
             if (args.length > 3)
                 return true;
-            for (int a = 1; a < args.length; a++) {
+            for (int a = 0; a < args.length; a++) {
                 final span = args[a];
                 if (span[0] != span[1])
                     return true;
                 final tok = stream.LT(span[0]);
-                if (tok == null || !_isQuotedText(tok.text))
+                if (tok == null)
                     return true;
+                if (a == 0) {
+                    if (!isSimpleExpressionToken(tok))
+                        return true;
+                } else if (tok.type != PlSqlLexer.TOKEN_CHAR_STRING &&
+                           tok.type != PlSqlLexer.TOKEN_NATIONAL_CHAR_STRING_LIT) {
+                    return true;
+                }
             }
             return false;
         }
-        if (name == "TRIM")
-            return args.length != 1;
-        if (name == "CHR")
-            return !(args.length == 1 && hasUsing && hasNcharCs);
-        return true;
+        if (name == "NVL" && args.length != 2)
+            return true;
+        if (name == "SUBSTR" && args.length != 2 && args.length != 3)
+            return true;
+        if (name == "TRIM" && args.length != 1)
+            return true;
+        for (final span in args) {
+            if (span[0] != span[1])
+                return true;
+            final tok = stream.LT(span[0]);
+            if (tok == null || !isSimpleExpressionToken(tok))
+                return true;
+        }
+        return false;
     }
 
     bool isBindVariableStart() {
-        final type = (tokenStream as CommonTokenStream).LA(1);
-        return type == PlSqlLexer.TOKEN_BINDVAR || type == PlSqlLexer.TOKEN_COLON;
+        final stream = tokenStream as CommonTokenStream;
+        final type = stream.LA(1);
+        if (type == PlSqlLexer.TOKEN_BINDVAR || type == PlSqlLexer.TOKEN_COLON)
+            return true;
+        int pos = 1;
+        while (pos <= 64) {
+            final token = stream.LT(pos);
+            if (token == null || token.type == Token.EOF ||
+                token.type == PlSqlLexer.TOKEN_LOOP ||
+                token.type == PlSqlLexer.TOKEN_SEMICOLON)
+                return false;
+            if (token.type == PlSqlLexer.TOKEN_IN) {
+                final after = stream.LA(pos + 1);
+                return after == PlSqlLexer.TOKEN_BINDVAR ||
+                    after == PlSqlLexer.TOKEN_COLON;
+            }
+            pos++;
+        }
+        return false;
     }
 
     bool isCursorLoopExpressionNeeded() {
@@ -898,9 +997,10 @@ abstract class PlSqlParserBase extends Parser
     bool isNotDatatypeFirst() {
         final stream = tokenStream as CommonTokenStream;
         final first = stream.LT(1);
-        final text0 = first == null ? null : first.text;
-        if (text0 == null)
+        final firstText = first == null ? null : first.text;
+        if (firstText == null)
             return true;
+        final name = firstText.toUpperCase();
         const names = {
             "BINARY_INTEGER", "PLS_INTEGER", "NATURAL", "BINARY_FLOAT", "BINARY_DOUBLE",
             "NATURALN", "POSITIVE", "POSITIVEN", "SIGNTYPE", "SIMPLE_INTEGER", "NVARCHAR2",
@@ -914,13 +1014,51 @@ abstract class PlSqlParserBase extends Parser
             "DSINTERVAL_UNCONSTRAINED", "BFILE", "BLOB", "CLOB", "NCLOB", "MLSLABEL",
             "XMLTYPE", "JSON", "VECTOR", "INTERVAL", "DOMAIN"
         };
-        if (!names.contains(text0.toUpperCase()))
+        if (!names.contains(name))
             return true;
         final next = stream.LT(2);
         final nextText = next == null ? null : next.text;
         if (nextText == null)
             return true;
-        return nextText == "." || nextText.startsWith("%");
+        if (nextText == "." || nextText.startsWith("%"))
+            return true;
+        if (name == "VECTOR")
+            return nextText != "(";
+        if (name == "INTERVAL")
+            return nextText.toUpperCase() != "YEAR" && nextText.toUpperCase() != "DAY";
+        if (name == "DOMAIN") {
+            final quoted = nextText.length >= 2 && nextText.startsWith('"') &&
+                nextText.endsWith('"');
+            if (quoted)
+                return false;
+            if (nextText.isEmpty)
+                return true;
+            final c0 = nextText.codeUnitAt(0);
+            return !(c0 == 95 || (c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122));
+        }
+        if (name == "NATIONAL") {
+            final upper = nextText.toUpperCase();
+            return upper != "CHAR" && upper != "CHARACTER";
+        }
+        return false;
     }
 
+
+    bool isCollectionMethodName(int type) {
+        return type == PlSqlLexer.TOKEN_DELETE || type == PlSqlLexer.TOKEN_EXTEND ||
+            type == PlSqlLexer.TOKEN_TRIM;
+    }
+
+    bool isDirectCollectionMethodCallExpression() {
+        var ctx = context;
+        while (ctx != null) {
+            if (ctx.ruleIndex == PlSqlParser.RULE_expression) {
+                final parent = ctx.parent;
+                return parent != null &&
+                    parent.ruleIndex == PlSqlParser.RULE_collection_method_call;
+            }
+            ctx = ctx.parent;
+        }
+        return false;
+    }
 }

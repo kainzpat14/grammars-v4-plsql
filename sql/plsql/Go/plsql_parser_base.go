@@ -722,16 +722,21 @@ func (p *PlSqlParserBase) isGeneralElementDottedChainDone() bool {
     if stream.LA(1) != PlSqlParserPERIOD {
         return true
     }
-    token := stream.LT(2)
-    if token == nil {
+    next := stream.LT(2)
+    if next == nil {
         return true
     }
-    text := token.GetText()
+    if p.isCollectionMethodName(next.GetTokenType()) &&
+        p.isDirectCollectionMethodCallExpression() {
+        return true
+    }
+    text := next.GetText()
+    quoted := len(text) >= 2 && text[0] == '"' && text[len(text)-1] == '"'
+    if quoted {
+        return false
+    }
     if len(text) == 0 {
         return true
-    }
-    if len(text) >= 2 && text[0] == '"' && text[len(text)-1] == '"' {
-        return false
     }
     isAlpha := func(c byte) bool {
         return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
@@ -749,6 +754,49 @@ func (p *PlSqlParserBase) isGeneralElementDottedChainDone() bool {
 }
 
 // isStandardFunctionCall reports a simple call shape consumed by standard_function.
+func (p *PlSqlParserBase) skipBalancedTokens(index, open, close int) int {
+    stream := p.GetTokenStream().(*antlr.CommonTokenStream)
+    depth := 0
+    for i, guard := index, 0; guard < 10000; i, guard = i+1, guard+1 {
+        token := stream.LT(i)
+        if token == nil || token.GetTokenType() == antlr.TokenEOF {
+            return -1
+        }
+        if token.GetTokenType() == open {
+            depth++
+        } else if token.GetTokenType() == close {
+            depth--
+            if depth == 0 {
+                return i + 1
+            }
+        }
+    }
+    return -1
+}
+
+func (p *PlSqlParserBase) standardFunctionSuffixAllowed(pos int) bool {
+    stream := p.GetTokenStream().(*antlr.CommonTokenStream)
+    token := stream.LT(pos)
+    if token == nil || token.GetTokenType() == antlr.TokenEOF {
+        return true
+    }
+    if token.GetTokenType() == PlSqlParserLEFT_BRACKET {
+        after := p.skipBalancedTokens(pos, PlSqlParserLEFT_BRACKET, PlSqlParserRIGHT_BRACKET)
+        if after < 0 {
+            return false
+        }
+        following := stream.LT(after)
+        if following == nil || following.GetTokenType() == antlr.TokenEOF {
+            return true
+        }
+        ft := following.GetTokenType()
+        return ft != PlSqlParserPERIOD && ft != PlSqlParserLEFT_PAREN &&
+            ft != PlSqlParserLEFT_BRACKET
+    }
+    return token.GetTokenType() != PlSqlParserPERIOD &&
+        token.GetTokenType() != PlSqlParserLEFT_PAREN
+}
+
 func (p *PlSqlParserBase) isStandardFunctionCall() bool {
     stream := p.GetTokenStream().(*antlr.CommonTokenStream)
     first := stream.LT(1)
@@ -774,52 +822,51 @@ func (p *PlSqlParserBase) isStandardFunctionCall() bool {
     if stream.LA(2) != PlSqlParserLEFT_PAREN {
         return false
     }
-    depth := 0
-    i := 2
-    for {
-        token := stream.LT(i)
-        if token == nil || token.GetTokenType() == antlr.TokenEOF {
-            return false
-        }
-        if token.GetTokenType() == PlSqlParserLEFT_PAREN {
-            depth++
-        } else if token.GetTokenType() == PlSqlParserRIGHT_PAREN {
-            depth--
-            if depth == 0 {
-                i++
-                break
-            }
-        }
-        i++
-        if i > 10000 {
+    pos := p.skipBalancedTokens(2, PlSqlParserLEFT_PAREN, PlSqlParserRIGHT_PAREN)
+    if pos < 0 {
+        return false
+    }
+    if stream.LA(pos) == PlSqlParserKEEP && stream.LA(pos+1) == PlSqlParserLEFT_PAREN {
+        pos = p.skipBalancedTokens(pos+1, PlSqlParserLEFT_PAREN, PlSqlParserRIGHT_PAREN)
+        if pos < 0 {
             return false
         }
     }
-    nxt := stream.LT(i)
-    if nxt == nil {
+    next := stream.LT(pos)
+    if next == nil {
         return false
     }
-    if nxt.GetTokenType() == PlSqlParserLEFT_PAREN {
-        return false
-    }
-    if nxt.GetTokenType() == PlSqlParserPERIOD {
-        after := stream.LT(i + 1)
+    nextType := next.GetTokenType()
+    if nextType == PlSqlParserPERIOD {
+        after := stream.LT(pos + 1)
         if after == nil {
             return false
         }
-        at := after.GetTokenType()
-        if at == PlSqlParserCOUNT || at == PlSqlParserFIRST ||
-           at == PlSqlParserLAST || at == PlSqlParserLIMIT {
-            following := stream.LA(i + 2)
-            return following != PlSqlParserLEFT_PAREN && following != PlSqlParserPERIOD
+        afterType := after.GetTokenType()
+        if p.isCollectionMethodName(afterType) && p.isDirectCollectionMethodCallExpression() {
+            return true
         }
-        if at == PlSqlParserEXISTS || at == PlSqlParserNEXT ||
-           at == PlSqlParserPRIOR {
-            return stream.LA(i + 2) == PlSqlParserLEFT_PAREN
+        if afterType == PlSqlParserCOUNT || afterType == PlSqlParserFIRST ||
+            afterType == PlSqlParserLAST || afterType == PlSqlParserLIMIT {
+            return p.standardFunctionSuffixAllowed(pos + 2)
+        }
+        if afterType == PlSqlParserEXISTS || afterType == PlSqlParserNEXT ||
+            afterType == PlSqlParserPRIOR {
+            if stream.LA(pos+2) != PlSqlParserLEFT_PAREN {
+                return false
+            }
+            afterMethod := p.skipBalancedTokens(pos+2, PlSqlParserLEFT_PAREN, PlSqlParserRIGHT_PAREN)
+            if afterMethod < 0 {
+                return false
+            }
+            return p.standardFunctionSuffixAllowed(afterMethod)
         }
         return false
     }
-    return true
+    if nextType == PlSqlParserLEFT_PAREN {
+        return false
+    }
+    return p.standardFunctionSuffixAllowed(pos)
 }
 
 func (p *PlSqlParserBase) isNotStandardFunctionCall() bool {
@@ -869,6 +916,39 @@ func isQuotedStringText(text string) bool {
     return len(text) >= 2 && (text[0] == 'N' || text[0] == 'n') && text[1] == '\''
 }
 
+func (p *PlSqlParserBase) isSimpleExpressionToken(token antlr.Token) bool {
+    if token == nil {
+        return false
+    }
+    t := token.GetTokenType()
+    switch t {
+    case PlSqlParserUNSIGNED_INTEGER, PlSqlParserAPPROXIMATE_NUM_LIT,
+        PlSqlParserCHAR_STRING, PlSqlParserNATIONAL_CHAR_STRING_LIT,
+        PlSqlParserNULL_, PlSqlParserTRUE, PlSqlParserFALSE,
+        PlSqlParserDBTIMEZONE, PlSqlParserSESSIONTIMEZONE,
+        PlSqlParserMINVALUE, PlSqlParserMAXVALUE, PlSqlParserDEFAULT,
+        PlSqlParserBINDVAR, PlSqlParserDELIMITED_ID:
+        return true
+    }
+    text := token.GetText()
+    if len(text) == 0 {
+        return false
+    }
+    isAlpha := func(c byte) bool {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+    }
+    if !isAlpha(text[0]) {
+        return false
+    }
+    for i := 1; i < len(text); i++ {
+        c := text[i]
+        if !(isAlpha(c) || (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#') {
+            return false
+        }
+    }
+    return true
+}
+
 func (p *PlSqlParserBase) isNotStringFunctionCall() bool {
     stream := p.GetTokenStream().(*antlr.CommonTokenStream)
     first := stream.LT(1)
@@ -885,92 +965,120 @@ func (p *PlSqlParserBase) isNotStringFunctionCall() bool {
     }
     type span struct{ start, end int }
     var args []span
-    depth := 0
     start := 3
-    hasArrow := false
-    hasUsing := false
-    hasNcharCs := false
-    hasDefault := false
     for i, guard := 3, 0; guard < 10000; i, guard = i+1, guard+1 {
         token := stream.LT(i)
         if token == nil || token.GetTokenType() == antlr.TokenEOF {
             return true
         }
-        text := token.GetText()
-        if text == "(" || text == "[" {
-            depth++
-        } else if text == ")" || text == "]" {
-            if text == ")" && depth == 0 {
-                if i > start {
-                    args = append(args, span{start, i - 1})
-                }
-                break
+        tt := token.GetTokenType()
+        if tt == PlSqlParserLEFT_PAREN || tt == PlSqlParserLEFT_BRACKET ||
+            tt == PlSqlParserRIGHT_BRACKET {
+            return true
+        }
+        if tt == PlSqlParserRIGHT_PAREN {
+            if i > start {
+                args = append(args, span{start, i - 1})
             }
-            depth--
-        } else if depth == 0 {
-            if text == "," {
-                if i > start {
-                    args = append(args, span{start, i - 1})
-                }
-                start = i + 1
-            } else if text == "=" && stream.LT(i+1).GetText() == ">" {
-                hasArrow = true
-            } else {
-                upper := strings.ToUpper(text)
-                if upper == "USING" {
-                    hasUsing = true
-                } else if upper == "NCHAR_CS" {
-                    hasNcharCs = true
-                } else if upper == "DEFAULT" {
-                    hasDefault = true
-                }
+            break
+        }
+        if tt == PlSqlParserCOMMA {
+            if i > start {
+                args = append(args, span{start, i - 1})
             }
+            start = i + 1
         }
     }
-    if hasArrow || len(args) == 0 {
+    if len(args) == 0 {
         return true
     }
-    if name == "NVL" {
-        return len(args) != 2
-    }
-    if name == "SUBSTR" {
-        return len(args) != 2 && len(args) != 3
-    }
-    if name == "DECODE" {
+    if name == "CHR" {
+        if len(args) != 1 {
+            return true
+        }
+        sp := args[0]
+        if sp.end-sp.start != 2 {
+            return true
+        }
+        expr := stream.LT(sp.start)
+        usingTok := stream.LT(sp.start + 1)
+        nchar := stream.LT(sp.start + 2)
+        if expr == nil || usingTok == nil || nchar == nil {
+            return true
+        }
+        if !p.isSimpleExpressionToken(expr) ||
+            usingTok.GetTokenType() != PlSqlParserUSING ||
+            nchar.GetTokenType() != PlSqlParserNCHAR_CS {
+            return true
+        }
         return false
     }
     if name == "TO_CHAR" || name == "TO_DATE" {
-        if name == "TO_DATE" && hasDefault {
-            return true
-        }
         if len(args) > 3 {
             return true
         }
-        for a := 1; a < len(args); a++ {
+        for a := 0; a < len(args); a++ {
             sp := args[a]
             if sp.start != sp.end {
                 return true
             }
             tok := stream.LT(sp.start)
-            if tok == nil || !isQuotedStringText(tok.GetText()) {
+            if tok == nil {
+                return true
+            }
+            if a == 0 {
+                if !p.isSimpleExpressionToken(tok) {
+                    return true
+                }
+            } else if tok.GetTokenType() != PlSqlParserCHAR_STRING &&
+                tok.GetTokenType() != PlSqlParserNATIONAL_CHAR_STRING_LIT {
                 return true
             }
         }
         return false
     }
-    if name == "TRIM" {
-        return len(args) != 1
+    if name == "NVL" && len(args) != 2 {
+        return true
     }
-    if name == "CHR" {
-        return !(len(args) == 1 && hasUsing && hasNcharCs)
+    if name == "SUBSTR" && len(args) != 2 && len(args) != 3 {
+        return true
     }
-    return true
+    if name == "TRIM" && len(args) != 1 {
+        return true
+    }
+    for _, sp := range args {
+        if sp.start != sp.end {
+            return true
+        }
+        tok := stream.LT(sp.start)
+        if tok == nil || !p.isSimpleExpressionToken(tok) {
+            return true
+        }
+    }
+    return false
 }
 
 func (p *PlSqlParserBase) isBindVariableStart() bool {
     stream := p.GetTokenStream().(*antlr.CommonTokenStream)
     typ := stream.LA(1)
-    return typ == PlSqlParserBINDVAR || typ == PlSqlParserCOLON
+    if typ == PlSqlParserBINDVAR || typ == PlSqlParserCOLON {
+        return true
+    }
+    pos := 1
+    for pos <= 64 {
+        token := stream.LT(pos)
+        if token == nil || token.GetTokenType() == antlr.TokenEOF ||
+            token.GetTokenType() == PlSqlParserLOOP ||
+            token.GetTokenType() == PlSqlParserSEMICOLON {
+            return false
+        }
+        if token.GetTokenType() == PlSqlParserIN {
+            after := stream.LA(pos + 1)
+            return after == PlSqlParserBINDVAR || after == PlSqlParserCOLON
+        }
+        pos++
+    }
+    return false
 }
 
 func (p *PlSqlParserBase) isCursorLoopExpressionNeeded() bool {
@@ -1096,6 +1204,7 @@ func (p *PlSqlParserBase) isNotDatatypeFirst() bool {
     if first == nil {
         return true
     }
+    name := strings.ToUpper(first.GetText())
     names := map[string]struct{}{
         "BINARY_INTEGER": {}, "PLS_INTEGER": {}, "NATURAL": {}, "BINARY_FLOAT": {},
         "BINARY_DOUBLE": {}, "NATURALN": {}, "POSITIVE": {}, "POSITIVEN": {},
@@ -1113,7 +1222,7 @@ func (p *PlSqlParserBase) isNotDatatypeFirst() bool {
         "NCLOB": {}, "MLSLABEL": {}, "XMLTYPE": {}, "JSON": {}, "VECTOR": {},
         "INTERVAL": {}, "DOMAIN": {},
     }
-    if _, ok := names[strings.ToUpper(first.GetText())]; !ok {
+    if _, ok := names[name]; !ok {
         return true
     }
     next := stream.LT(2)
@@ -1121,5 +1230,50 @@ func (p *PlSqlParserBase) isNotDatatypeFirst() bool {
         return true
     }
     nextText := next.GetText()
-    return nextText == "." || strings.HasPrefix(nextText, "%")
+    if nextText == "." || strings.HasPrefix(nextText, "%") {
+        return true
+    }
+    if name == "VECTOR" {
+        return nextText != "("
+    }
+    if name == "INTERVAL" {
+        upper := strings.ToUpper(nextText)
+        return upper != "YEAR" && upper != "DAY"
+    }
+    if name == "DOMAIN" {
+        quoted := len(nextText) >= 2 && nextText[0] == '"' && nextText[len(nextText)-1] == '"'
+        if quoted {
+            return false
+        }
+        if len(nextText) == 0 {
+            return true
+        }
+        c0 := nextText[0]
+        return !(c0 == '_' || (c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z'))
+    }
+    if name == "NATIONAL" {
+        upper := strings.ToUpper(nextText)
+        return upper != "CHAR" && upper != "CHARACTER"
+    }
+    return false
+}
+
+func (p *PlSqlParserBase) isCollectionMethodName(typ int) bool {
+    return typ == PlSqlParserDELETE || typ == PlSqlParserEXTEND || typ == PlSqlParserTRIM
+}
+
+func (p *PlSqlParserBase) isDirectCollectionMethodCallExpression() bool {
+    ctx := p.GetParserRuleContext()
+    for ctx != nil {
+        if ctx.GetRuleIndex() == PlSqlParserRULE_expression {
+            parent, ok := ctx.GetParent().(antlr.ParserRuleContext)
+            return ok && parent.GetRuleIndex() == PlSqlParserRULE_collection_method_call
+        }
+        parent, ok := ctx.GetParent().(antlr.ParserRuleContext)
+        if !ok {
+            return false
+        }
+        ctx = parent
+    }
+    return false
 }

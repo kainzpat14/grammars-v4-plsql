@@ -182,6 +182,11 @@ class PlSqlParserBase : public antlr4::Parser
     bool isTableFunctionShape();
     bool isNotTableFunctionShape();
     bool isNotDatatypeFirst();
+    bool isCollectionMethodName(int type);
+    bool isDirectCollectionMethodCallExpression();
+    int skipBalancedTokens(int index, int open, int close);
+    bool standardFunctionSuffixAllowed(int pos);
+    bool isSimpleExpressionToken(antlr4::Token *token);
 
   private:
     bool isProtectedStandardSpec(int expectedRule);

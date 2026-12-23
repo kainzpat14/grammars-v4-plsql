@@ -671,12 +671,15 @@ public abstract class PlSqlParserBase : Parser
         if (stream.LA(1) != PlSqlParser.PERIOD)
             return true;
         var next = stream.LT(2);
-        string text = next == null ? null : next.Text;
-        if (text == null)
+        if (next == null || next.Text == null)
             return true;
-        if (text.Length >= 2 && text[0] == '"' && text[text.Length - 1] == '"')
+        if (isCollectionMethodName(next.Type) && isDirectCollectionMethodCallExpression())
+            return true;
+        string text = next.Text;
+        bool quoted = text.Length >= 2 && text[0] == '"' && text[text.Length - 1] == '"';
+        if (quoted)
             return false;
-        if (text.Length == 0 || !(text[0] == '_' || char.IsLetter(text[0])))
+        if (text.Length == 0 || text[0] > 127 || !(text[0] == '_' || char.IsLetter(text[0])))
             return true;
         for (int i = 1; i < text.Length; i++)
         {
@@ -689,12 +692,56 @@ public abstract class PlSqlParserBase : Parser
     }
 
     /// <summary>True when the input is a simple call that standard_function consumes.</summary>
+    private int skipBalancedTokens(int index, int open, int close)
+    {
+        var stream = TokenStream;
+        int depth = 0;
+        for (int i = index, guard = 0; guard < 10000; i++, guard++)
+        {
+            var token = stream.LT(i);
+            if (token == null || token.Type == TokenConstants.EOF)
+                return -1;
+            if (token.Type == open)
+                depth++;
+            else if (token.Type == close)
+            {
+                depth--;
+                if (depth == 0)
+                    return i + 1;
+            }
+        }
+        return -1;
+    }
+
+    private bool standardFunctionSuffixAllowed(int pos)
+    {
+        var stream = TokenStream;
+        var token = stream.LT(pos);
+        if (token == null || token.Type == TokenConstants.EOF)
+            return true;
+        if (token.Type == PlSqlParser.LEFT_BRACKET)
+        {
+            int after = skipBalancedTokens(pos, PlSqlParser.LEFT_BRACKET, PlSqlParser.RIGHT_BRACKET);
+            if (after < 0)
+                return false;
+            var following = stream.LT(after);
+            if (following == null || following.Type == TokenConstants.EOF)
+                return true;
+            return following.Type != PlSqlParser.PERIOD &&
+                   following.Type != PlSqlParser.LEFT_PAREN &&
+                   following.Type != PlSqlParser.LEFT_BRACKET;
+        }
+        return token.Type != PlSqlParser.PERIOD && token.Type != PlSqlParser.LEFT_PAREN;
+    }
+
     public bool isStandardFunctionCall()
     {
         var stream = TokenStream;
         var first = stream.LT(1);
-        string text = first == null ? null : first.Text;
-        if (string.IsNullOrEmpty(text) || !char.IsLetter(text[0]) || text[0] > 127)
+        if (first == null || first.Text == null)
+            return false;
+        string text = first.Text;
+        if (text.Length == 0 || text[0] > 127 || !char.IsLetter(text[0]))
             return false;
         for (int j = 1; j < text.Length; j++)
         {
@@ -705,50 +752,46 @@ public abstract class PlSqlParserBase : Parser
         }
         if (stream.LA(2) != PlSqlParser.LEFT_PAREN)
             return false;
-        int depth = 0;
-        int i = 2;
-        while (true)
+        int pos = skipBalancedTokens(2, PlSqlParser.LEFT_PAREN, PlSqlParser.RIGHT_PAREN);
+        if (pos < 0)
+            return false;
+        if (stream.LA(pos) == PlSqlParser.KEEP && stream.LA(pos + 1) == PlSqlParser.LEFT_PAREN)
         {
-            var token = stream.LT(i);
-            if (token == null || token.Type == TokenConstants.EOF)
-                return false;
-            if (token.Type == PlSqlParser.LEFT_PAREN)
-                depth++;
-            else if (token.Type == PlSqlParser.RIGHT_PAREN)
-            {
-                depth--;
-                if (depth == 0)
-                {
-                    i++;
-                    break;
-                }
-            }
-            i++;
-            if (i > 10000)
+            pos = skipBalancedTokens(pos + 1, PlSqlParser.LEFT_PAREN, PlSqlParser.RIGHT_PAREN);
+            if (pos < 0)
                 return false;
         }
-        var next = stream.LT(i);
+        var next = stream.LT(pos);
         if (next == null)
             return false;
-        if (next.Type == PlSqlParser.LEFT_PAREN)
-            return false;
-        if (next.Type == PlSqlParser.PERIOD)
+        int nextType = next.Type;
+        if (nextType == PlSqlParser.PERIOD)
         {
-            var after = stream.LT(i + 1);
+            var after = stream.LT(pos + 1);
             if (after == null)
                 return false;
-            if (after.Type == PlSqlParser.COUNT || after.Type == PlSqlParser.FIRST ||
-                after.Type == PlSqlParser.LAST || after.Type == PlSqlParser.LIMIT)
+            int afterType = after.Type;
+            if (isCollectionMethodName(afterType) && isDirectCollectionMethodCallExpression())
+                return true;
+            if (afterType == PlSqlParser.COUNT || afterType == PlSqlParser.FIRST ||
+                afterType == PlSqlParser.LAST || afterType == PlSqlParser.LIMIT)
+                return standardFunctionSuffixAllowed(pos + 2);
+            if (afterType == PlSqlParser.EXISTS || afterType == PlSqlParser.NEXT ||
+                afterType == PlSqlParser.PRIOR)
             {
-                int following = stream.LA(i + 2);
-                return following != PlSqlParser.LEFT_PAREN && following != PlSqlParser.PERIOD;
+                if (stream.LA(pos + 2) != PlSqlParser.LEFT_PAREN)
+                    return false;
+                int afterMethod = skipBalancedTokens(pos + 2, PlSqlParser.LEFT_PAREN,
+                    PlSqlParser.RIGHT_PAREN);
+                if (afterMethod < 0)
+                    return false;
+                return standardFunctionSuffixAllowed(afterMethod);
             }
-            if (after.Type == PlSqlParser.EXISTS || after.Type == PlSqlParser.NEXT ||
-                after.Type == PlSqlParser.PRIOR)
-                return stream.LA(i + 2) == PlSqlParser.LEFT_PAREN;
             return false;
         }
-        return true;
+        if (nextType == PlSqlParser.LEFT_PAREN)
+            return false;
+        return standardFunctionSuffixAllowed(pos);
     }
 
     public bool isNotStandardFunctionCall()
@@ -795,6 +838,32 @@ public abstract class PlSqlParserBase : Parser
             (text.Length >= 2 && (text[0] == 'N' || text[0] == 'n') && text[1] == '\'');
     }
 
+    private bool isSimpleExpressionToken(IToken token)
+    {
+        if (token == null || token.Text == null)
+            return false;
+        int t = token.Type;
+        if (t == PlSqlParser.UNSIGNED_INTEGER || t == PlSqlParser.APPROXIMATE_NUM_LIT ||
+            t == PlSqlParser.CHAR_STRING || t == PlSqlParser.NATIONAL_CHAR_STRING_LIT ||
+            t == PlSqlParser.NULL_ || t == PlSqlParser.TRUE || t == PlSqlParser.FALSE ||
+            t == PlSqlParser.DBTIMEZONE || t == PlSqlParser.SESSIONTIMEZONE ||
+            t == PlSqlParser.MINVALUE || t == PlSqlParser.MAXVALUE ||
+            t == PlSqlParser.DEFAULT || t == PlSqlParser.BINDVAR ||
+            t == PlSqlParser.DELIMITED_ID)
+            return true;
+        string text = token.Text;
+        if (text.Length == 0 || text[0] > 127 || !char.IsLetter(text[0]))
+            return false;
+        for (int i = 1; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                  (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '#'))
+                return false;
+        }
+        return true;
+    }
+
     public bool isNotStringFunctionCall()
     {
         var stream = TokenStream;
@@ -808,80 +877,109 @@ public abstract class PlSqlParserBase : Parser
         if (stream.LA(2) != PlSqlParser.LEFT_PAREN)
             return true;
         var args = new System.Collections.Generic.List<int[]>();
-        int depth = 0, start = 3;
-        bool hasArrow = false, hasUsing = false, hasNcharCs = false, hasDefault = false;
+        int start = 3;
         for (int i = 3, guard = 0; guard < 10000; i++, guard++)
         {
             var token = stream.LT(i);
             if (token == null || token.Type == TokenConstants.EOF)
                 return true;
-            string text = token.Text ?? "";
-            if (text == "(" || text == "[")
-                depth++;
-            else if (text == ")" || text == "]")
+            int tt = token.Type;
+            if (tt == PlSqlParser.LEFT_PAREN || tt == PlSqlParser.LEFT_BRACKET ||
+                tt == PlSqlParser.RIGHT_BRACKET)
+                return true;
+            if (tt == PlSqlParser.RIGHT_PAREN)
             {
-                if (text == ")" && depth == 0)
-                {
-                    if (i > start)
-                        args.Add(new int[] { start, i - 1 });
-                    break;
-                }
-                depth--;
+                if (i > start)
+                    args.Add(new int[] { start, i - 1 });
+                break;
             }
-            else if (depth == 0)
+            if (tt == PlSqlParser.COMMA)
             {
-                if (text == ",")
-                {
-                    if (i > start)
-                        args.Add(new int[] { start, i - 1 });
-                    start = i + 1;
-                }
-                else if (text == "=" && stream.LT(i + 1).Text == ">")
-                    hasArrow = true;
-                else if (text.ToUpperInvariant() == "USING")
-                    hasUsing = true;
-                else if (text.ToUpperInvariant() == "NCHAR_CS")
-                    hasNcharCs = true;
-                else if (text.ToUpperInvariant() == "DEFAULT")
-                    hasDefault = true;
+                if (i > start)
+                    args.Add(new int[] { start, i - 1 });
+                start = i + 1;
             }
         }
-        if (hasArrow || args.Count == 0)
+        if (args.Count == 0)
             return true;
-        if (name == "NVL")
-            return args.Count != 2;
-        if (name == "SUBSTR")
-            return args.Count != 2 && args.Count != 3;
-        if (name == "DECODE")
+        if (name == "CHR")
+        {
+            if (args.Count != 1)
+                return true;
+            int[] span = args[0];
+            if (span[1] - span[0] != 2)
+                return true;
+            var expr = stream.LT(span[0]);
+            var usingTok = stream.LT(span[0] + 1);
+            var nchar = stream.LT(span[0] + 2);
+            if (expr == null || usingTok == null || nchar == null)
+                return true;
+            if (!isSimpleExpressionToken(expr) ||
+                usingTok.Type != PlSqlParser.USING || nchar.Type != PlSqlParser.NCHAR_CS)
+                return true;
             return false;
+        }
         if (name == "TO_CHAR" || name == "TO_DATE")
         {
-            if (name == "TO_DATE" && hasDefault)
-                return true;
             if (args.Count > 3)
                 return true;
-            for (int a = 1; a < args.Count; a++)
+            for (int a = 0; a < args.Count; a++)
             {
                 int[] span = args[a];
                 if (span[0] != span[1])
                     return true;
                 var tok = stream.LT(span[0]);
-                if (tok == null || !IsQuotedText(tok.Text))
+                if (tok == null)
+                    return true;
+                if (a == 0)
+                {
+                    if (!isSimpleExpressionToken(tok))
+                        return true;
+                }
+                else if (tok.Type != PlSqlParser.CHAR_STRING &&
+                         tok.Type != PlSqlParser.NATIONAL_CHAR_STRING_LIT)
                     return true;
             }
             return false;
         }
-        if (name == "TRIM")
-            return args.Count != 1;
-        if (name == "CHR")
-            return !(args.Count == 1 && hasUsing && hasNcharCs);
-        return true;
+        if (name == "NVL" && args.Count != 2)
+            return true;
+        if (name == "SUBSTR" && args.Count != 2 && args.Count != 3)
+            return true;
+        if (name == "TRIM" && args.Count != 1)
+            return true;
+        foreach (var span in args)
+        {
+            if (span[0] != span[1])
+                return true;
+            var tok = stream.LT(span[0]);
+            if (tok == null || !isSimpleExpressionToken(tok))
+                return true;
+        }
+        return false;
     }
 
     public bool isBindVariableStart()
     {
-        int type = TokenStream.LA(1);
-        return type == PlSqlParser.BINDVAR || type == PlSqlParser.COLON;
+        var stream = TokenStream;
+        int type = stream.LA(1);
+        if (type == PlSqlParser.BINDVAR || type == PlSqlParser.COLON)
+            return true;
+        int pos = 1;
+        while (pos <= 64)
+        {
+            var token = stream.LT(pos);
+            if (token == null || token.Type == TokenConstants.EOF ||
+                token.Type == PlSqlParser.LOOP || token.Type == PlSqlParser.SEMICOLON)
+                return false;
+            if (token.Type == PlSqlParser.IN)
+            {
+                int after = stream.LA(pos + 1);
+                return after == PlSqlParser.BINDVAR || after == PlSqlParser.COLON;
+            }
+            pos++;
+        }
+        return false;
     }
 
     public bool isCursorLoopExpressionNeeded()
@@ -998,6 +1096,7 @@ public abstract class PlSqlParserBase : Parser
         var first = stream.LT(1);
         if (first == null || first.Text == null)
             return true;
+        string name = first.Text.ToUpperInvariant();
         var names = new System.Collections.Generic.HashSet<string>
         {
             "BINARY_INTEGER", "PLS_INTEGER", "NATURAL", "BINARY_FLOAT", "BINARY_DOUBLE",
@@ -1012,12 +1111,55 @@ public abstract class PlSqlParserBase : Parser
             "DSINTERVAL_UNCONSTRAINED", "BFILE", "BLOB", "CLOB", "NCLOB", "MLSLABEL",
             "XMLTYPE", "JSON", "VECTOR", "INTERVAL", "DOMAIN"
         };
-        if (!names.Contains(first.Text.ToUpperInvariant()))
+        if (!names.Contains(name))
             return true;
         var next = stream.LT(2);
-        if (next == null || next.Text == null)
+        string nextText = next == null ? null : next.Text;
+        if (nextText == null)
             return true;
-        return next.Text == "." || next.Text.StartsWith("%");
+        if (nextText == "." || nextText.StartsWith("%"))
+            return true;
+        if (name == "VECTOR")
+            return nextText != "(";
+        if (name == "INTERVAL")
+        {
+            string upper = nextText.ToUpperInvariant();
+            return upper != "YEAR" && upper != "DAY";
+        }
+        if (name == "DOMAIN")
+        {
+            bool quoted = nextText.Length >= 2 && nextText[0] == '"' && nextText[nextText.Length - 1] == '"';
+            if (quoted)
+                return false;
+            return nextText.Length == 0 || nextText[0] > 127 ||
+                !(nextText[0] == '_' || char.IsLetter(nextText[0]));
+        }
+        if (name == "NATIONAL")
+        {
+            string upper = nextText.ToUpperInvariant();
+            return upper != "CHAR" && upper != "CHARACTER";
+        }
+        return false;
     }
 
+
+    private bool isCollectionMethodName(int type)
+    {
+        return type == PlSqlParser.DELETE || type == PlSqlParser.EXTEND || type == PlSqlParser.TRIM;
+    }
+
+    private bool isDirectCollectionMethodCallExpression()
+    {
+        var ctx = Context;
+        while (ctx != null)
+        {
+            if (ctx.RuleIndex == PlSqlParser.RULE_expression)
+            {
+                var parent = ctx.Parent as ParserRuleContext;
+                return parent != null && parent.RuleIndex == PlSqlParser.RULE_collection_method_call;
+            }
+            ctx = ctx.Parent as ParserRuleContext;
+        }
+        return false;
+    }
 }

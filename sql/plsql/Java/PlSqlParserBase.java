@@ -623,14 +623,30 @@ public abstract class PlSqlParserBase extends Parser
         Token first = _input.LT(1);
         if (first == null)
             return true;
+        int type = first.getType();
         org.antlr.v4.runtime.misc.IntervalSet datatypeFirst =
                 getATN().nextTokens(getATN().ruleToStartState[PlSqlParser.RULE_datatype]);
-        if (!datatypeFirst.contains(first.getType()))
+        if (!datatypeFirst.contains(type))
             return true;
         int next = _input.LA(2);
-        return next == PlSqlParser.PERIOD
+        if (next == PlSqlParser.PERIOD
                 || next == PlSqlParser.PERCENT_ROWTYPE
-                || next == PlSqlParser.PERCENT_TYPE;
+                || next == PlSqlParser.PERCENT_TYPE)
+            return true;
+        if (type == PlSqlParser.VECTOR)
+            return next != PlSqlParser.LEFT_PAREN;
+        if (type == PlSqlParser.INTERVAL)
+            return next != PlSqlParser.YEAR && next != PlSqlParser.DAY;
+        if (type == PlSqlParser.DOMAIN) {
+            org.antlr.v4.runtime.misc.IntervalSet identFirst =
+                    getATN().nextTokens(getATN().ruleToStartState[PlSqlParser.RULE_identifier]);
+            return !identFirst.contains(next);
+        }
+        if (type == PlSqlParser.NATIONAL)
+            return next != PlSqlParser.CHAR && next != PlSqlParser.CHARACTER;
+        if (type == PlSqlParser.JSON)
+            return false;
+        return false;
     }
 
     public boolean isTableFunctionShape() {
@@ -664,7 +680,22 @@ public abstract class PlSqlParserBase extends Parser
 
     public boolean isBindVariableStart() {
         int type = _input.LA(1);
-        return type == PlSqlParser.BINDVAR || type == PlSqlParser.COLON;
+        if (type == PlSqlParser.BINDVAR || type == PlSqlParser.COLON)
+            return true;
+        int pos = 1;
+        while (pos <= 64) {
+            Token token = _input.LT(pos);
+            if (token == null || token.getType() == Token.EOF
+                    || token.getType() == PlSqlParser.LOOP
+                    || token.getType() == PlSqlParser.SEMICOLON)
+                return false;
+            if (token.getType() == PlSqlParser.IN) {
+                int after = _input.LA(pos + 1);
+                return after == PlSqlParser.BINDVAR || after == PlSqlParser.COLON;
+            }
+            pos++;
+        }
+        return false;
     }
 
     public boolean isCursorLoopExpressionNeeded() {
@@ -718,12 +749,33 @@ public abstract class PlSqlParserBase extends Parser
         return true;
     }
 
+    private boolean isDirectCollectionMethodCallExpression() {
+        ParserRuleContext ctx = _ctx;
+        while (ctx != null) {
+            if (ctx.getRuleIndex() == PlSqlParser.RULE_expression) {
+                ParserRuleContext parent = ctx.getParent();
+                return parent != null
+                        && parent.getRuleIndex() == PlSqlParser.RULE_collection_method_call;
+            }
+            ctx = ctx.getParent();
+        }
+        return false;
+    }
+
+    private static boolean isCollectionMethodName(int type) {
+        return type == PlSqlParser.DELETE || type == PlSqlParser.EXTEND
+                || type == PlSqlParser.TRIM;
+    }
+
     /** False while another dotted segment can continue the same general element. */
     public boolean isGeneralElementDottedChainDone() {
         if (_input.LA(1) != PlSqlParser.PERIOD)
             return true;
         Token next = _input.LT(2);
         if (next == null)
+            return true;
+        if (isCollectionMethodName(next.getType())
+                && isDirectCollectionMethodCallExpression())
             return true;
         org.antlr.v4.runtime.misc.IntervalSet firstSet =
                 getATN().nextTokens(getATN().ruleToStartState[PlSqlParser.RULE_general_element_part]);
@@ -735,6 +787,44 @@ public abstract class PlSqlParserBase extends Parser
             return true;
         return _input.LA(2) == PlSqlParser.PLUS_SIGN
                 && _input.LA(3) == PlSqlParser.RIGHT_PAREN;
+    }
+
+    private int skipBalancedTokens(int index, int open, int close) {
+        int depth = 0;
+        for (int i = index, guard = 0; guard < 10000; i++, guard++) {
+            Token token = _input.LT(i);
+            if (token == null || token.getType() == Token.EOF)
+                return -1;
+            int tt = token.getType();
+            if (tt == open) {
+                depth++;
+            } else if (tt == close) {
+                depth--;
+                if (depth == 0)
+                    return i + 1;
+            }
+        }
+        return -1;
+    }
+
+    private boolean standardFunctionSuffixAllowed(int pos) {
+        Token token = _input.LT(pos);
+        if (token == null || token.getType() == Token.EOF)
+            return true;
+        int type = token.getType();
+        if (type == PlSqlParser.LEFT_BRACKET) {
+            int after = skipBalancedTokens(pos, PlSqlParser.LEFT_BRACKET,
+                    PlSqlParser.RIGHT_BRACKET);
+            if (after < 0)
+                return false;
+            Token following = _input.LT(after);
+            if (following == null || following.getType() == Token.EOF)
+                return true;
+            int ft = following.getType();
+            return ft != PlSqlParser.PERIOD && ft != PlSqlParser.LEFT_PAREN
+                    && ft != PlSqlParser.LEFT_BRACKET;
+        }
+        return type != PlSqlParser.PERIOD && type != PlSqlParser.LEFT_PAREN;
     }
 
     /** True when the input is a simple call that standard_function consumes. */
@@ -751,49 +841,50 @@ public abstract class PlSqlParserBase extends Parser
                 getATN().nextTokens(getATN().ruleToStartState[PlSqlParser.RULE_regular_id]);
         if (!firstSet.contains(type))
             return false;
-        int depth = 0;
-        int i = 2;
-        while (true) {
-            Token token = _input.LT(i);
-            if (token == null || token.getType() == Token.EOF)
+        int afterCall = skipBalancedTokens(2, PlSqlParser.LEFT_PAREN,
+                PlSqlParser.RIGHT_PAREN);
+        if (afterCall < 0)
+            return false;
+        int pos = afterCall;
+        if (_input.LA(pos) == PlSqlParser.KEEP
+                && _input.LA(pos + 1) == PlSqlParser.LEFT_PAREN) {
+            int afterKeep = skipBalancedTokens(pos + 1, PlSqlParser.LEFT_PAREN,
+                    PlSqlParser.RIGHT_PAREN);
+            if (afterKeep < 0)
                 return false;
-            int tt = token.getType();
-            if (tt == PlSqlParser.LEFT_PAREN) {
-                depth++;
-            } else if (tt == PlSqlParser.RIGHT_PAREN) {
-                depth--;
-                if (depth == 0) {
-                    i++;
-                    break;
-                }
-            }
-            i++;
-            if (i > 10000)
-                return false;
+            pos = afterKeep;
         }
-        Token next = _input.LT(i);
+        Token next = _input.LT(pos);
         if (next == null)
             return false;
         int nextType = next.getType();
-        if (nextType == PlSqlParser.LEFT_PAREN)
-            return false;
         if (nextType == PlSqlParser.PERIOD) {
-            Token after = _input.LT(i + 1);
+            Token after = _input.LT(pos + 1);
             if (after == null)
                 return false;
             int afterType = after.getType();
+            if (isCollectionMethodName(afterType)
+                    && isDirectCollectionMethodCallExpression())
+                return true;
             if (afterType == PlSqlParser.COUNT || afterType == PlSqlParser.FIRST
                     || afterType == PlSqlParser.LAST || afterType == PlSqlParser.LIMIT) {
-                int following = _input.LA(i + 2);
-                return following != PlSqlParser.LEFT_PAREN
-                        && following != PlSqlParser.PERIOD;
+                return standardFunctionSuffixAllowed(pos + 2);
             }
             if (afterType == PlSqlParser.EXISTS || afterType == PlSqlParser.NEXT
-                    || afterType == PlSqlParser.PRIOR)
-                return _input.LA(i + 2) == PlSqlParser.LEFT_PAREN;
+                    || afterType == PlSqlParser.PRIOR) {
+                if (_input.LA(pos + 2) != PlSqlParser.LEFT_PAREN)
+                    return false;
+                int afterMethod = skipBalancedTokens(pos + 2, PlSqlParser.LEFT_PAREN,
+                        PlSqlParser.RIGHT_PAREN);
+                if (afterMethod < 0)
+                    return false;
+                return standardFunctionSuffixAllowed(afterMethod);
+            }
             return false;
         }
-        return true;
+        if (nextType == PlSqlParser.LEFT_PAREN)
+            return false;
+        return standardFunctionSuffixAllowed(pos);
     }
 
     public boolean isNotStandardFunctionCall() {
@@ -824,6 +915,21 @@ public abstract class PlSqlParserBase extends Parser
         return true;
     }
 
+    private boolean isSimpleExpressionToken(int type) {
+        if (type == PlSqlParser.UNSIGNED_INTEGER || type == PlSqlParser.APPROXIMATE_NUM_LIT
+                || type == PlSqlParser.CHAR_STRING
+                || type == PlSqlParser.NATIONAL_CHAR_STRING_LIT
+                || type == PlSqlParser.NULL_ || type == PlSqlParser.TRUE
+                || type == PlSqlParser.FALSE || type == PlSqlParser.DBTIMEZONE
+                || type == PlSqlParser.SESSIONTIMEZONE || type == PlSqlParser.MINVALUE
+                || type == PlSqlParser.MAXVALUE || type == PlSqlParser.DEFAULT
+                || type == PlSqlParser.BINDVAR || type == PlSqlParser.DELIMITED_ID)
+            return true;
+        org.antlr.v4.runtime.misc.IntervalSet regularFirst =
+                getATN().nextTokens(getATN().ruleToStartState[PlSqlParser.RULE_regular_id]);
+        return regularFirst.contains(type);
+    }
+
     public boolean isNotStringFunctionCall() {
         Token first = _input.LT(1);
         if (first == null)
@@ -836,73 +942,79 @@ public abstract class PlSqlParserBase extends Parser
         if (!isStringFn || _input.LA(2) != PlSqlParser.LEFT_PAREN)
             return true;
         java.util.List<int[]> args = new java.util.ArrayList<>();
-        int depth = 0;
         int start = 3;
-        boolean hasArrow = false;
-        boolean hasUsing = false;
-        boolean hasNcharCs = false;
-        boolean hasDefault = false;
-        int i = 3;
-        for (int guard = 0; guard < 10000; guard++, i++) {
+        for (int i = 3, guard = 0; guard < 10000; i++, guard++) {
             Token token = _input.LT(i);
             if (token == null || token.getType() == Token.EOF)
                 return true;
             int tt = token.getType();
-            if (tt == PlSqlParser.LEFT_PAREN || tt == PlSqlParser.LEFT_BRACKET) {
-                depth++;
-            } else if (tt == PlSqlParser.RIGHT_PAREN || tt == PlSqlParser.RIGHT_BRACKET) {
-                if (tt == PlSqlParser.RIGHT_PAREN && depth == 0) {
-                    if (i > start)
-                        args.add(new int[]{start, i - 1});
-                    break;
-                }
-                depth--;
-            } else if (depth == 0) {
-                if (tt == PlSqlParser.COMMA) {
-                    if (i > start)
-                        args.add(new int[]{start, i - 1});
-                    start = i + 1;
-                } else if (tt == PlSqlParser.EQUALS_OP
-                        && _input.LA(i + 1) == PlSqlParser.GREATER_THAN_OP) {
-                    hasArrow = true;
-                } else if (tt == PlSqlParser.USING) {
-                    hasUsing = true;
-                } else if (tt == PlSqlParser.NCHAR_CS) {
-                    hasNcharCs = true;
-                } else if (tt == PlSqlParser.DEFAULT) {
-                    hasDefault = true;
-                }
+            if (tt == PlSqlParser.LEFT_PAREN || tt == PlSqlParser.LEFT_BRACKET
+                    || tt == PlSqlParser.RIGHT_BRACKET)
+                return true;
+            if (tt == PlSqlParser.RIGHT_PAREN) {
+                if (i > start)
+                    args.add(new int[]{start, i - 1});
+                break;
+            }
+            if (tt == PlSqlParser.COMMA) {
+                if (i > start)
+                    args.add(new int[]{start, i - 1});
+                start = i + 1;
             }
         }
-        if (hasArrow || args.isEmpty())
+        if (args.isEmpty())
             return true;
-        if (type == PlSqlParser.NVL)
-            return args.size() != 2;
-        if (type == PlSqlParser.SUBSTR)
-            return args.size() != 2 && args.size() != 3;
-        if (type == PlSqlParser.DECODE)
-            return false;
-        if (type == PlSqlParser.TO_CHAR || type == PlSqlParser.TO_DATE) {
-            if (type == PlSqlParser.TO_DATE && hasDefault)
+        if (type == PlSqlParser.CHR) {
+            if (args.size() != 1)
                 return true;
+            int[] span = args.get(0);
+            if (span[1] - span[0] != 2)
+                return true;
+            Token expr = _input.LT(span[0]);
+            Token using = _input.LT(span[0] + 1);
+            Token nchar = _input.LT(span[0] + 2);
+            if (expr == null || using == null || nchar == null)
+                return true;
+            if (!isSimpleExpressionToken(expr.getType())
+                    || using.getType() != PlSqlParser.USING
+                    || nchar.getType() != PlSqlParser.NCHAR_CS)
+                return true;
+            return false;
+        }
+        if (type == PlSqlParser.TO_CHAR || type == PlSqlParser.TO_DATE) {
             if (args.size() > 3)
                 return true;
-            for (int a = 1; a < args.size(); a++) {
+            for (int a = 0; a < args.size(); a++) {
                 int[] span = args.get(a);
                 if (span[0] != span[1])
                     return true;
-                int at = _input.LT(span[0]).getType();
-                if (at != PlSqlParser.CHAR_STRING
-                        && at != PlSqlParser.NATIONAL_CHAR_STRING_LIT)
+                Token tok = _input.LT(span[0]);
+                if (tok == null)
                     return true;
+                if (a == 0) {
+                    if (!isSimpleExpressionToken(tok.getType()))
+                        return true;
+                } else if (tok.getType() != PlSqlParser.CHAR_STRING
+                        && tok.getType() != PlSqlParser.NATIONAL_CHAR_STRING_LIT) {
+                    return true;
+                }
             }
             return false;
         }
-        if (type == PlSqlParser.TRIM)
-            return args.size() != 1;
-        if (type == PlSqlParser.CHR)
-            return !(args.size() == 1 && hasUsing && hasNcharCs);
-        return true;
+        if (type == PlSqlParser.NVL && args.size() != 2)
+            return true;
+        if (type == PlSqlParser.SUBSTR && args.size() != 2 && args.size() != 3)
+            return true;
+        if (type == PlSqlParser.TRIM && args.size() != 1)
+            return true;
+        for (int[] span : args) {
+            if (span[0] != span[1])
+                return true;
+            Token tok = _input.LT(span[0]);
+            if (tok == null || !isSimpleExpressionToken(tok.getType()))
+                return true;
+        }
+        return false;
     }
 
     /** True unless the input starts with a simple identifier named argument. */
