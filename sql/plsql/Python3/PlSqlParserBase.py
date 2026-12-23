@@ -581,7 +581,8 @@ class PlSqlParserBase(Parser):
             if after is None:
                 return False
             if after.type in (_Parser.COUNT, _Parser.FIRST, _Parser.LAST, _Parser.LIMIT):
-                return True
+                following = self._input.LA(i + 2)
+                return following not in (_Parser.LEFT_PAREN, _Parser.PERIOD)
             if after.type in (_Parser.EXISTS, _Parser.NEXT, _Parser.PRIOR):
                 return self._input.LA(i + 2) == _Parser.LEFT_PAREN
             return False

@@ -810,7 +810,8 @@ func (p *PlSqlParserBase) isStandardFunctionCall() bool {
         at := after.GetTokenType()
         if at == PlSqlParserCOUNT || at == PlSqlParserFIRST ||
            at == PlSqlParserLAST || at == PlSqlParserLIMIT {
-            return true
+            following := stream.LA(i + 2)
+            return following != PlSqlParserLEFT_PAREN && following != PlSqlParserPERIOD
         }
         if at == PlSqlParserEXISTS || at == PlSqlParserNEXT ||
            at == PlSqlParserPRIOR {

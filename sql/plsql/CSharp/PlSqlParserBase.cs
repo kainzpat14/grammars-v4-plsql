@@ -739,7 +739,10 @@ public abstract class PlSqlParserBase : Parser
                 return false;
             if (after.Type == PlSqlParser.COUNT || after.Type == PlSqlParser.FIRST ||
                 after.Type == PlSqlParser.LAST || after.Type == PlSqlParser.LIMIT)
-                return true;
+            {
+                int following = stream.LA(i + 2);
+                return following != PlSqlParser.LEFT_PAREN && following != PlSqlParser.PERIOD;
+            }
             if (after.Type == PlSqlParser.EXISTS || after.Type == PlSqlParser.NEXT ||
                 after.Type == PlSqlParser.PRIOR)
                 return stream.LA(i + 2) == PlSqlParser.LEFT_PAREN;

@@ -574,8 +574,10 @@ bool PlSqlParserBase::isStandardFunctionCall() {
             return false;
         int at = after->getType();
         if (at == PlSqlParser::COUNT || at == PlSqlParser::FIRST ||
-            at == PlSqlParser::LAST || at == PlSqlParser::LIMIT)
-            return true;
+            at == PlSqlParser::LAST || at == PlSqlParser::LIMIT) {
+            int following = stream->LA(i + 2);
+            return following != PlSqlParser::LEFT_PAREN && following != PlSqlParser::PERIOD;
+        }
         if (at == PlSqlParser::EXISTS || at == PlSqlParser::NEXT ||
             at == PlSqlParser::PRIOR)
             return stream->LA(i + 2) == PlSqlParser::LEFT_PAREN;

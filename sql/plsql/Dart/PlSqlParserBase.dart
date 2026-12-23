@@ -666,8 +666,11 @@ abstract class PlSqlParserBase extends Parser
             if (after.type == PlSqlLexer.TOKEN_COUNT ||
                 after.type == PlSqlLexer.TOKEN_FIRST ||
                 after.type == PlSqlLexer.TOKEN_LAST ||
-                after.type == PlSqlLexer.TOKEN_LIMIT)
-                return true;
+                after.type == PlSqlLexer.TOKEN_LIMIT) {
+                final following = stream.LA(i + 2);
+                return following != PlSqlLexer.TOKEN_LEFT_PAREN &&
+                    following != PlSqlLexer.TOKEN_PERIOD;
+            }
             if (after.type == PlSqlLexer.TOKEN_EXISTS ||
                 after.type == PlSqlLexer.TOKEN_NEXT ||
                 after.type == PlSqlLexer.TOKEN_PRIOR)

@@ -783,8 +783,11 @@ public abstract class PlSqlParserBase extends Parser
                 return false;
             int afterType = after.getType();
             if (afterType == PlSqlParser.COUNT || afterType == PlSqlParser.FIRST
-                    || afterType == PlSqlParser.LAST || afterType == PlSqlParser.LIMIT)
-                return true;
+                    || afterType == PlSqlParser.LAST || afterType == PlSqlParser.LIMIT) {
+                int following = _input.LA(i + 2);
+                return following != PlSqlParser.LEFT_PAREN
+                        && following != PlSqlParser.PERIOD;
+            }
             if (afterType == PlSqlParser.EXISTS || afterType == PlSqlParser.NEXT
                     || afterType == PlSqlParser.PRIOR)
                 return _input.LA(i + 2) == PlSqlParser.LEFT_PAREN;

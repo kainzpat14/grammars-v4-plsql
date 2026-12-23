@@ -660,8 +660,10 @@ export default abstract class PlSqlParserBase extends Parser {
       if (after == null)
         return false;
       if (after.type === PlSqlLexer.COUNT || after.type === PlSqlLexer.FIRST ||
-          after.type === PlSqlLexer.LAST || after.type === PlSqlLexer.LIMIT)
-        return true;
+          after.type === PlSqlLexer.LAST || after.type === PlSqlLexer.LIMIT) {
+        const following = stream.LA(i + 2);
+        return following !== PlSqlLexer.LEFT_PAREN && following !== PlSqlLexer.PERIOD;
+      }
       if (after.type === PlSqlLexer.EXISTS || after.type === PlSqlLexer.NEXT ||
           after.type === PlSqlLexer.PRIOR)
         return stream.LA(i + 2) === PlSqlLexer.LEFT_PAREN;
