@@ -806,7 +806,28 @@ export abstract class PlSqlParserBase extends Parser {
         return false;
       if (token.type === PlSqlLexer.IN) {
         const after = stream.LA(pos + 1);
-        return after === PlSqlLexer.BINDVAR || after === PlSqlLexer.COLON;
+        if (after === PlSqlLexer.BINDVAR || after === PlSqlLexer.COLON)
+          return true;
+        if (after === PlSqlLexer.LEFT_PAREN) {
+          let depth = 1;
+          for (let i = pos + 2, guard = 0; guard < 10000; i++, guard++) {
+            const inner = stream.LT(i);
+            if (inner == null || inner.type === Token.EOF)
+              return false;
+            const it = inner.type;
+            if (it === PlSqlLexer.LEFT_PAREN) {
+              depth++;
+            } else if (it === PlSqlLexer.RIGHT_PAREN) {
+              depth--;
+              if (depth === 0)
+                return false;
+            } else if (depth === 1 && it === PlSqlLexer.FOR &&
+                       stream.LA(i + 1) === PlSqlLexer.UPDATE) {
+              return true;
+            }
+          }
+        }
+        return false;
       }
       pos++;
     }

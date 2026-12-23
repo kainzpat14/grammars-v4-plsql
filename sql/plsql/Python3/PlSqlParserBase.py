@@ -719,8 +719,7 @@ class PlSqlParserBase(Parser):
 
     def isBindVariableStart(self):
         from PlSqlParser import PlSqlParser as _Parser
-        typ = self._input.LA(1)
-        if typ in (_Parser.BINDVAR, _Parser.COLON):
+        if self._input.LA(1) in (_Parser.BINDVAR, _Parser.COLON):
             return True
         pos = 1
         while pos <= 64:
@@ -730,9 +729,30 @@ class PlSqlParserBase(Parser):
                 return False
             if token.type == _Parser.IN:
                 after = self._input.LA(pos + 1)
-                return after in (_Parser.BINDVAR, _Parser.COLON)
+                if after in (_Parser.BINDVAR, _Parser.COLON):
+                    return True
+                if after == _Parser.LEFT_PAREN:
+                    depth = 1
+                    i = pos + 2
+                    for _ in range(10000):
+                        inner = self._input.LT(i)
+                        if inner is None or inner.type == Token.EOF:
+                            return False
+                        it = inner.type
+                        if it == _Parser.LEFT_PAREN:
+                            depth += 1
+                        elif it == _Parser.RIGHT_PAREN:
+                            depth -= 1
+                            if depth == 0:
+                                return False
+                        elif (depth == 1 and it == _Parser.FOR
+                              and self._input.LA(i + 1) == _Parser.UPDATE):
+                            return True
+                        i += 1
+                return False
             pos += 1
         return False
+
 
     def isCursorLoopExpressionNeeded(self):
         from PlSqlParser import PlSqlParser as _Parser

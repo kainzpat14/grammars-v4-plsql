@@ -808,7 +808,28 @@ bool PlSqlParserBase::isBindVariableStart() {
             return false;
         if (token->getType() == PlSqlParser::IN) {
             int after = stream->LA(pos + 1);
-            return after == PlSqlParser::BINDVAR || after == PlSqlParser::COLON;
+            if (after == PlSqlParser::BINDVAR || after == PlSqlParser::COLON)
+                return true;
+            if (after == PlSqlParser::LEFT_PAREN) {
+                int depth = 1;
+                for (int i = pos + 2, guard = 0; guard < 10000; i++, guard++) {
+                    auto *inner = stream->LT(i);
+                    if (inner == nullptr || inner->getType() == antlr4::Token::EOF)
+                        return false;
+                    int it = inner->getType();
+                    if (it == PlSqlParser::LEFT_PAREN) {
+                        depth++;
+                    } else if (it == PlSqlParser::RIGHT_PAREN) {
+                        depth--;
+                        if (depth == 0)
+                            return false;
+                    } else if (depth == 1 && it == PlSqlParser::FOR &&
+                               stream->LA(i + 1) == PlSqlParser::UPDATE) {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
         pos++;
     }

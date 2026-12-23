@@ -891,8 +891,29 @@ abstract class PlSqlParserBase extends Parser
                 return false;
             if (token.type == PlSqlLexer.TOKEN_IN) {
                 final after = stream.LA(pos + 1);
-                return after == PlSqlLexer.TOKEN_BINDVAR ||
-                    after == PlSqlLexer.TOKEN_COLON;
+                if (after == PlSqlLexer.TOKEN_BINDVAR ||
+                    after == PlSqlLexer.TOKEN_COLON)
+                    return true;
+                if (after == PlSqlLexer.TOKEN_LEFT_PAREN) {
+                    int depth = 1;
+                    for (int i = pos + 2, guard = 0; guard < 10000; i++, guard++) {
+                        final inner = stream.LT(i);
+                        if (inner == null || inner.type == Token.EOF)
+                            return false;
+                        final it = inner.type;
+                        if (it == PlSqlLexer.TOKEN_LEFT_PAREN) {
+                            depth++;
+                        } else if (it == PlSqlLexer.TOKEN_RIGHT_PAREN) {
+                            depth--;
+                            if (depth == 0)
+                                return false;
+                        } else if (depth == 1 && it == PlSqlLexer.TOKEN_FOR &&
+                                   stream.LA(i + 1) == PlSqlLexer.TOKEN_UPDATE) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
             }
             pos++;
         }

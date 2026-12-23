@@ -975,7 +975,31 @@ public abstract class PlSqlParserBase : Parser
             if (token.Type == PlSqlParser.IN)
             {
                 int after = stream.LA(pos + 1);
-                return after == PlSqlParser.BINDVAR || after == PlSqlParser.COLON;
+                if (after == PlSqlParser.BINDVAR || after == PlSqlParser.COLON)
+                    return true;
+                if (after == PlSqlParser.LEFT_PAREN)
+                {
+                    int depth = 1;
+                    for (int i = pos + 2, guard = 0; guard < 10000; i++, guard++)
+                    {
+                        var inner = stream.LT(i);
+                        if (inner == null || inner.Type == TokenConstants.EOF)
+                            return false;
+                        int it = inner.Type;
+                        if (it == PlSqlParser.LEFT_PAREN)
+                            depth++;
+                        else if (it == PlSqlParser.RIGHT_PAREN)
+                        {
+                            depth--;
+                            if (depth == 0)
+                                return false;
+                        }
+                        else if (depth == 1 && it == PlSqlParser.FOR &&
+                                 stream.LA(i + 1) == PlSqlParser.UPDATE)
+                            return true;
+                    }
+                }
+                return false;
             }
             pos++;
         }

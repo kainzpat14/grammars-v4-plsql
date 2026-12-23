@@ -1074,7 +1074,31 @@ func (p *PlSqlParserBase) isBindVariableStart() bool {
         }
         if token.GetTokenType() == PlSqlParserIN {
             after := stream.LA(pos + 1)
-            return after == PlSqlParserBINDVAR || after == PlSqlParserCOLON
+            if after == PlSqlParserBINDVAR || after == PlSqlParserCOLON {
+                return true
+            }
+            if after == PlSqlParserLEFT_PAREN {
+                depth := 1
+                for i, guard := pos+2, 0; guard < 10000; i, guard = i+1, guard+1 {
+                    inner := stream.LT(i)
+                    if inner == nil || inner.GetTokenType() == antlr.TokenEOF {
+                        return false
+                    }
+                    it := inner.GetTokenType()
+                    if it == PlSqlParserLEFT_PAREN {
+                        depth++
+                    } else if it == PlSqlParserRIGHT_PAREN {
+                        depth--
+                        if depth == 0 {
+                            return false
+                        }
+                    } else if depth == 1 && it == PlSqlParserFOR &&
+                        stream.LA(i+1) == PlSqlParserUPDATE {
+                        return true
+                    }
+                }
+            }
+            return false
         }
         pos++
     }
