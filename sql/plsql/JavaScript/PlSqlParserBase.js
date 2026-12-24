@@ -35,6 +35,7 @@ export default class PlSqlParserBase extends antlr4.Parser {
   _isVersion11;
   _isVersion12;
   _lastUnitWasPlsql;
+  _predictionPredicatesDisabled;
   _trustedStandardSpecOwner;
   _trustedSysTypeOwner;
   _trustedSysTypeName;
@@ -45,6 +46,7 @@ export default class PlSqlParserBase extends antlr4.Parser {
     this._isVersion11 = true;
     this._isVersion12 = true;
     this._lastUnitWasPlsql = false;
+    this._predictionPredicatesDisabled = false;
     this._trustedStandardSpecOwner = null;
     this._trustedSysTypeOwner = null;
     this._trustedSysTypeName = null;
@@ -52,6 +54,7 @@ export default class PlSqlParserBase extends antlr4.Parser {
 
   reset() {
     this._lastUnitWasPlsql = false;
+    this._predictionPredicatesDisabled = false;
     this._trustedStandardSpecOwner = null;
     this._trustedSysTypeOwner = null;
     this._trustedSysTypeName = null;
@@ -102,6 +105,14 @@ export default class PlSqlParserBase extends antlr4.Parser {
   clearTrustedSysTypeIdentity() {
     this._trustedSysTypeOwner = null;
     this._trustedSysTypeName = null;
+  }
+
+  setPredictionPredicatesEnabled(enabled) {
+    this._predictionPredicatesDisabled = !enabled;
+  }
+
+  isPredictionPredicatesEnabled() {
+    return !this._predictionPredicatesDisabled;
   }
 
   setLastUnitPlsql() { this._lastUnitWasPlsql = true; }
@@ -585,20 +596,29 @@ export default class PlSqlParserBase extends antlr4.Parser {
   }
 
   isNotNamedIdentifierArgument() {
+    if (this._predictionPredicatesDisabled)
+      return true;
     return !this.isNamedIdentifierArgument();
   }
 
   /** True unless the next token starts another function-argument group. */
   isFunctionArgumentsDone() {
+    if (this._predictionPredicatesDisabled)
+      return true;
     const stream = this.getTokenStream();
     if (stream.LA(1) !== PlSqlLexer.LEFT_PAREN)
       return true;
-    return stream.LA(2) === PlSqlLexer.PLUS_SIGN &&
-           stream.LA(3) === PlSqlLexer.RIGHT_PAREN;
+    if (stream.LA(2) === PlSqlLexer.PLUS_SIGN &&
+        stream.LA(3) === PlSqlLexer.RIGHT_PAREN)
+      return true;
+    const next = stream.LA(2);
+    return next === PlSqlLexer.SELECT || next === PlSqlLexer.WITH;
   }
 
   /** False while another dotted segment can continue the same general element. */
   isGeneralElementDottedChainDone() {
+    if (this._predictionPredicatesDisabled)
+      return true;
     const stream = this.getTokenStream();
     if (stream.LA(1) !== PlSqlLexer.PERIOD)
       return true;
@@ -665,6 +685,8 @@ export default class PlSqlParserBase extends antlr4.Parser {
   }
 
   isNotStandardFunctionCall() {
+    if (this._predictionPredicatesDisabled)
+      return true;
     return !this.isStandardFunctionCall();
   }
 
@@ -680,6 +702,8 @@ export default class PlSqlParserBase extends antlr4.Parser {
   }
 
   isStandardFunctionAllowed() {
+    if (this._predictionPredicatesDisabled)
+      return true;
     if (!this.looksLikeSimpleCallStart())
       return true;
     const first = this.getTokenStream().LT(1);
@@ -705,6 +729,8 @@ export default class PlSqlParserBase extends antlr4.Parser {
   }
 
   isNotStringFunctionCall() {
+    if (this._predictionPredicatesDisabled)
+      return true;
     const stream = this.getTokenStream();
     const first = stream.LT(1);
     if (first == null || first.text == null)
@@ -806,6 +832,9 @@ export default class PlSqlParserBase extends antlr4.Parser {
           return true;
         if (after === PlSqlLexer.LEFT_PAREN) {
           let depth = 1;
+          let orderClauses = 0;
+          let offsetClauses = 0;
+          let fetchClauses = 0;
           for (let i = pos + 2, guard = 0; guard < 10000; i++, guard++) {
             const inner = stream.LT(i);
             if (inner == null || inner.type === antlr4.Token.EOF)
@@ -817,9 +846,27 @@ export default class PlSqlParserBase extends antlr4.Parser {
               depth--;
               if (depth === 0)
                 return false;
-            } else if (depth === 1 && it === PlSqlLexer.FOR &&
-                       stream.LA(i + 1) === PlSqlLexer.UPDATE) {
-              return true;
+            } else if (depth === 1) {
+              if (it === PlSqlLexer.FOR && stream.LA(i + 1) === PlSqlLexer.UPDATE)
+                return true;
+              if (it === PlSqlLexer.ORDER && stream.LA(i + 1) === PlSqlLexer.BY) {
+                orderClauses++;
+                if (orderClauses > 1 || offsetClauses > 0 || fetchClauses > 0)
+                  return true;
+              } else if (it === PlSqlLexer.OFFSET) {
+                offsetClauses++;
+                if (offsetClauses > 1 || fetchClauses > 0)
+                  return true;
+              } else if (it === PlSqlLexer.FETCH &&
+                         (stream.LA(i + 1) === PlSqlLexer.APPROXIMATE ||
+                          stream.LA(i + 1) === PlSqlLexer.APPROX ||
+                          stream.LA(i + 1) === PlSqlLexer.EXACT ||
+                          stream.LA(i + 1) === PlSqlLexer.FIRST ||
+                          stream.LA(i + 1) === PlSqlLexer.NEXT)) {
+                fetchClauses++;
+                if (fetchClauses > 1)
+                  return true;
+              }
             }
           }
         }
@@ -831,6 +878,8 @@ export default class PlSqlParserBase extends antlr4.Parser {
   }
 
   isCursorLoopExpressionNeeded() {
+    if (this._predictionPredicatesDisabled)
+      return true;
     const stream = this.getTokenStream();
     let pos = 1;
     while (true) {
@@ -900,10 +949,14 @@ export default class PlSqlParserBase extends antlr4.Parser {
   }
 
   isNotTableFunctionShape() {
+    if (this._predictionPredicatesDisabled)
+      return true;
     return !this.isTableFunctionShape();
   }
 
   isNotDatatypeFirst() {
+    if (this._predictionPredicatesDisabled)
+      return true;
     const stream = this.getTokenStream();
     const first = stream.LT(1);
     if (first == null || first.text == null)

@@ -486,21 +486,27 @@ bool PlSqlParserBase::isNamedIdentifierArgument() {
 }
 
 bool PlSqlParserBase::isNotNamedIdentifierArgument() {
+    if (_predictionPredicatesDisabled)
+        return true;
     return !isNamedIdentifierArgument();
 }
 
 bool PlSqlParserBase::isFunctionArgumentsDone() {
-    auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
-    auto *t1 = stream->LT(1);
-    if (t1->getType() != PlSqlParser::LEFT_PAREN)
+    if (_predictionPredicatesDisabled)
         return true;
-    auto *t2 = stream->LT(2);
-    auto *t3 = stream->LT(3);
-    return t2->getType() == PlSqlParser::PLUS_SIGN &&
-           t3->getType() == PlSqlParser::RIGHT_PAREN;
+    auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
+    if (stream->LA(1) != PlSqlParser::LEFT_PAREN)
+        return true;
+    if (stream->LA(2) == PlSqlParser::PLUS_SIGN &&
+        stream->LA(3) == PlSqlParser::RIGHT_PAREN)
+        return true;
+    int next = stream->LA(2);
+    return next == PlSqlParser::SELECT || next == PlSqlParser::WITH;
 }
 
 bool PlSqlParserBase::isGeneralElementDottedChainDone() {
+    if (_predictionPredicatesDisabled)
+        return true;
     auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
     if (stream->LA(1) != PlSqlParser::PERIOD)
         return true;
@@ -629,6 +635,8 @@ bool PlSqlParserBase::isStandardFunctionCall() {
 }
 
 bool PlSqlParserBase::isNotStandardFunctionCall() {
+    if (_predictionPredicatesDisabled)
+        return true;
     return !isStandardFunctionCall();
 }
 
@@ -668,6 +676,8 @@ bool PlSqlParserBase::looksLikeSimpleCallStart() {
 }
 
 bool PlSqlParserBase::isStandardFunctionAllowed() {
+    if (_predictionPredicatesDisabled)
+        return true;
     if (!looksLikeSimpleCallStart())
         return true;
     auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
@@ -708,6 +718,8 @@ bool PlSqlParserBase::isSimpleExpressionToken(antlr4::Token *token) {
 }
 
 bool PlSqlParserBase::isNotStringFunctionCall() {
+    if (_predictionPredicatesDisabled)
+        return true;
     auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
     auto *first = stream->LT(1);
     if (first == nullptr)
@@ -812,6 +824,9 @@ bool PlSqlParserBase::isBindVariableStart() {
                 return true;
             if (after == PlSqlParser::LEFT_PAREN) {
                 int depth = 1;
+                int orderClauses = 0;
+                int offsetClauses = 0;
+                int fetchClauses = 0;
                 for (int i = pos + 2, guard = 0; guard < 10000; i++, guard++) {
                     auto *inner = stream->LT(i);
                     if (inner == nullptr || inner->getType() == antlr4::Token::EOF)
@@ -823,9 +838,29 @@ bool PlSqlParserBase::isBindVariableStart() {
                         depth--;
                         if (depth == 0)
                             return false;
-                    } else if (depth == 1 && it == PlSqlParser::FOR &&
-                               stream->LA(i + 1) == PlSqlParser::UPDATE) {
-                        return true;
+                    } else if (depth == 1) {
+                        if (it == PlSqlParser::FOR &&
+                            stream->LA(i + 1) == PlSqlParser::UPDATE)
+                            return true;
+                        if (it == PlSqlParser::ORDER &&
+                            stream->LA(i + 1) == PlSqlParser::BY) {
+                            orderClauses++;
+                            if (orderClauses > 1 || offsetClauses > 0 || fetchClauses > 0)
+                                return true;
+                        } else if (it == PlSqlParser::OFFSET) {
+                            offsetClauses++;
+                            if (offsetClauses > 1 || fetchClauses > 0)
+                                return true;
+                        } else if (it == PlSqlParser::FETCH &&
+                                   (stream->LA(i + 1) == PlSqlParser::APPROXIMATE ||
+                                    stream->LA(i + 1) == PlSqlParser::APPROX ||
+                                    stream->LA(i + 1) == PlSqlParser::EXACT ||
+                                    stream->LA(i + 1) == PlSqlParser::FIRST ||
+                                    stream->LA(i + 1) == PlSqlParser::NEXT)) {
+                            fetchClauses++;
+                            if (fetchClauses > 1)
+                                return true;
+                        }
                     }
                 }
             }
@@ -837,6 +872,8 @@ bool PlSqlParserBase::isBindVariableStart() {
 }
 
 bool PlSqlParserBase::isCursorLoopExpressionNeeded() {
+    if (_predictionPredicatesDisabled)
+        return true;
     auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
     int pos = 1;
     while (true) {
@@ -933,10 +970,14 @@ bool PlSqlParserBase::isTableFunctionShape() {
 }
 
 bool PlSqlParserBase::isNotTableFunctionShape() {
+    if (_predictionPredicatesDisabled)
+        return true;
     return !isTableFunctionShape();
 }
 
 bool PlSqlParserBase::isNotDatatypeFirst() {
+    if (_predictionPredicatesDisabled)
+        return true;
     auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
     auto *first = stream->LT(1);
     if (first == nullptr)

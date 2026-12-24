@@ -40,6 +40,7 @@ type PlSqlParserBase struct {
     _isVersion11 bool
     _isVersion10 bool
     _lastUnitWasPlsql bool
+    _predictionPredicatesDisabled bool
     _trustedStandardSpecOwner string
     _trustedSysTypeOwner string
     _trustedSysTypeName string
@@ -61,6 +62,7 @@ func init() {
 // public API (which resets parser state) and seek it back to the start.
 func (p *PlSqlParserBase) Reset() {
     p._lastUnitWasPlsql = false
+    p._predictionPredicatesDisabled = false
     p._trustedStandardSpecOwner = ""
     p._trustedSysTypeOwner = ""
     p._trustedSysTypeName = ""
@@ -74,6 +76,7 @@ func (p *PlSqlParserBase) Reset() {
 // SetTokenStream is a lifecycle boundary: trust never survives a new stream.
 func (p *PlSqlParserBase) SetTokenStream(input antlr.TokenStream) {
     p._lastUnitWasPlsql = false
+    p._predictionPredicatesDisabled = false
     p._trustedStandardSpecOwner = ""
     p._trustedSysTypeOwner = ""
     p._trustedSysTypeName = ""
@@ -88,6 +91,7 @@ func (p *PlSqlParserBase) SetInputStream(input antlr.TokenStream) {
 
 func (p *PlSqlParserBase) reset() {
     p._lastUnitWasPlsql = false
+    p._predictionPredicatesDisabled = false
     p._trustedStandardSpecOwner = ""
     p._trustedSysTypeOwner = ""
     p._trustedSysTypeName = ""
@@ -135,6 +139,14 @@ func (p *PlSqlParserBase) ClearTrustedSysTypeIdentity() {
     p._trustedSysTypeName = ""
 }
 
+func (p *PlSqlParserBase) setPredictionPredicatesEnabled(enabled bool) {
+    p._predictionPredicatesDisabled = !enabled
+}
+
+func (p *PlSqlParserBase) isPredictionPredicatesEnabled() bool {
+    return !p._predictionPredicatesDisabled
+}
+
 func (p *PlSqlParserBase) setLastUnitPlsql() { p._lastUnitWasPlsql = true }
 func (p *PlSqlParserBase) setLastUnitSql()   { p._lastUnitWasPlsql = false }
 func (p *PlSqlParserBase) isLastUnitSql() bool    { return !p._lastUnitWasPlsql }
@@ -165,6 +177,9 @@ func (p *PlSqlParserBase) isSolidusSeparator() bool {
 // isNotNamedIdentifierArgument reports whether the input does not start with
 // a simple identifier named argument.
 func (p *PlSqlParserBase) isNotNamedIdentifierArgument() bool {
+    if p._predictionPredicatesDisabled {
+        return true
+    }
     return !p.isNamedIdentifierArgument()
 }
 
@@ -708,16 +723,26 @@ func (p *PlSqlParserBase) isNamedIdentifierArgument() bool {
 
 // isFunctionArgumentsDone reports that no further function-argument group starts.
 func (p *PlSqlParserBase) isFunctionArgumentsDone() bool {
+    if p._predictionPredicatesDisabled {
+        return true
+    }
     stream := p.GetTokenStream().(*antlr.CommonTokenStream)
     if stream.LA(1) != PlSqlParserLEFT_PAREN {
         return true
     }
-    return stream.LA(2) == PlSqlParserPLUS_SIGN &&
-        stream.LA(3) == PlSqlParserRIGHT_PAREN
+    if stream.LA(2) == PlSqlParserPLUS_SIGN &&
+        stream.LA(3) == PlSqlParserRIGHT_PAREN {
+        return true
+    }
+    next := stream.LA(2)
+    return next == PlSqlParserSELECT || next == PlSqlParserWITH
 }
 
 // isGeneralElementDottedChainDone reports whether no dotted segment continues.
 func (p *PlSqlParserBase) isGeneralElementDottedChainDone() bool {
+    if p._predictionPredicatesDisabled {
+        return true
+    }
     stream := p.GetTokenStream().(*antlr.CommonTokenStream)
     if stream.LA(1) != PlSqlParserPERIOD {
         return true
@@ -870,6 +895,9 @@ func (p *PlSqlParserBase) isStandardFunctionCall() bool {
 }
 
 func (p *PlSqlParserBase) isNotStandardFunctionCall() bool {
+    if p._predictionPredicatesDisabled {
+        return true
+    }
     return !p.isStandardFunctionCall()
 }
 
@@ -894,6 +922,9 @@ func (p *PlSqlParserBase) looksLikeSimpleCallStart() bool {
 }
 
 func (p *PlSqlParserBase) isStandardFunctionAllowed() bool {
+    if p._predictionPredicatesDisabled {
+        return true
+    }
     if !p.looksLikeSimpleCallStart() {
         return true
     }
@@ -950,6 +981,9 @@ func (p *PlSqlParserBase) isSimpleExpressionToken(token antlr.Token) bool {
 }
 
 func (p *PlSqlParserBase) isNotStringFunctionCall() bool {
+    if p._predictionPredicatesDisabled {
+        return true
+    }
     stream := p.GetTokenStream().(*antlr.CommonTokenStream)
     first := stream.LT(1)
     if first == nil {
@@ -1059,6 +1093,9 @@ func (p *PlSqlParserBase) isNotStringFunctionCall() bool {
 }
 
 func (p *PlSqlParserBase) isBindVariableStart() bool {
+    if p._predictionPredicatesDisabled {
+        return true
+    }
     stream := p.GetTokenStream().(*antlr.CommonTokenStream)
     typ := stream.LA(1)
     if typ == PlSqlParserBINDVAR || typ == PlSqlParserCOLON {
@@ -1079,6 +1116,9 @@ func (p *PlSqlParserBase) isBindVariableStart() bool {
             }
             if after == PlSqlParserLEFT_PAREN {
                 depth := 1
+                orderClauses := 0
+                offsetClauses := 0
+                fetchClauses := 0
                 for i, guard := pos+2, 0; guard < 10000; i, guard = i+1, guard+1 {
                     inner := stream.LT(i)
                     if inner == nil || inner.GetTokenType() == antlr.TokenEOF {
@@ -1092,9 +1132,31 @@ func (p *PlSqlParserBase) isBindVariableStart() bool {
                         if depth == 0 {
                             return false
                         }
-                    } else if depth == 1 && it == PlSqlParserFOR &&
-                        stream.LA(i+1) == PlSqlParserUPDATE {
-                        return true
+                    } else if depth == 1 {
+                        if it == PlSqlParserFOR && stream.LA(i+1) == PlSqlParserUPDATE {
+                            return true
+                        }
+                        if it == PlSqlParserORDER && stream.LA(i+1) == PlSqlParserBY {
+                            orderClauses++
+                            if orderClauses > 1 || offsetClauses > 0 || fetchClauses > 0 {
+                                return true
+                            }
+                        } else if it == PlSqlParserOFFSET {
+                            offsetClauses++
+                            if offsetClauses > 1 || fetchClauses > 0 {
+                                return true
+                            }
+                        } else if it == PlSqlParserFETCH &&
+                            (stream.LA(i+1) == PlSqlParserAPPROXIMATE ||
+                                stream.LA(i+1) == PlSqlParserAPPROX ||
+                                stream.LA(i+1) == PlSqlParserEXACT ||
+                                stream.LA(i+1) == PlSqlParserFIRST ||
+                                stream.LA(i+1) == PlSqlParserNEXT) {
+                            fetchClauses++
+                            if fetchClauses > 1 {
+                                return true
+                            }
+                        }
                     }
                 }
             }
@@ -1106,6 +1168,9 @@ func (p *PlSqlParserBase) isBindVariableStart() bool {
 }
 
 func (p *PlSqlParserBase) isCursorLoopExpressionNeeded() bool {
+    if p._predictionPredicatesDisabled {
+        return true
+    }
     stream := p.GetTokenStream().(*antlr.CommonTokenStream)
     pos := 1
     for {
@@ -1219,10 +1284,16 @@ func (p *PlSqlParserBase) isTableFunctionShape() bool {
 }
 
 func (p *PlSqlParserBase) isNotTableFunctionShape() bool {
+    if p._predictionPredicatesDisabled {
+        return true
+    }
     return !p.isTableFunctionShape()
 }
 
 func (p *PlSqlParserBase) isNotDatatypeFirst() bool {
+    if p._predictionPredicatesDisabled {
+        return true
+    }
     stream := p.GetTokenStream().(*antlr.CommonTokenStream)
     first := stream.LT(1)
     if first == nil {

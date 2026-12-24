@@ -36,12 +36,14 @@ class PlSqlParserBase(Parser):
     def __init__(self, input, output=None):
         super().__init__(input, output)
         self._lastUnitWasPlsql = False
+        self._predictionPredicatesDisabled = False
         self._trustedStandardSpecOwner = None
         self._trustedSysTypeOwner = None
         self._trustedSysTypeName = None
 
     def reset(self):
         self._lastUnitWasPlsql = False
+        self._predictionPredicatesDisabled = False
         self._trustedStandardSpecOwner = None
         self._trustedSysTypeOwner = None
         self._trustedSysTypeName = None
@@ -96,6 +98,12 @@ class PlSqlParserBase(Parser):
 
     def isLastUnitPlsql(self):
         return self._lastUnitWasPlsql
+
+    def setPredictionPredicatesEnabled(self, enabled):
+        self._predictionPredicatesDisabled = not enabled
+
+    def isPredictionPredicatesEnabled(self):
+        return not self._predictionPredicatesDisabled
 
     def isSolidusSeparator(self):
         from PlSqlLexer import PlSqlLexer as _Lexer
@@ -517,16 +525,26 @@ class PlSqlParserBase(Parser):
         return True
 
     def isNotNamedIdentifierArgument(self):
+        if self._predictionPredicatesDisabled:
+            return True
         return not self.isNamedIdentifierArgument()
 
     def isFunctionArgumentsDone(self):
+        if self._predictionPredicatesDisabled:
+            return True
         from PlSqlParser import PlSqlParser as _Parser
         if self._input.LA(1) != _Parser.LEFT_PAREN:
             return True
-        return (self._input.LA(2) == _Parser.PLUS_SIGN and
-                self._input.LA(3) == _Parser.RIGHT_PAREN)
+        if (self._input.LA(2) == _Parser.PLUS_SIGN
+                and self._input.LA(3) == _Parser.RIGHT_PAREN):
+            return True
+        next_type = self._input.LA(2)
+        return next_type in (_Parser.SELECT, _Parser.WITH)
+
 
     def isGeneralElementDottedChainDone(self):
+        if self._predictionPredicatesDisabled:
+            return True
         from PlSqlParser import PlSqlParser as _Parser
         if self._input.LA(1) != _Parser.PERIOD:
             return True
@@ -595,6 +613,8 @@ class PlSqlParserBase(Parser):
         return self.standardFunctionSuffixAllowed(pos)
 
     def isNotStandardFunctionCall(self):
+        if self._predictionPredicatesDisabled:
+            return True
         return not self.isStandardFunctionCall()
 
     def looksLikeSimpleCallStart(self):
@@ -612,6 +632,8 @@ class PlSqlParserBase(Parser):
         return self._input.LA(2) == _Parser.LEFT_PAREN
 
     def isStandardFunctionAllowed(self):
+        if self._predictionPredicatesDisabled:
+            return True
         from PlSqlParser import PlSqlParser as _Parser
         if not self.looksLikeSimpleCallStart():
             return True
@@ -643,6 +665,8 @@ class PlSqlParserBase(Parser):
         return True
 
     def isNotStringFunctionCall(self):
+        if self._predictionPredicatesDisabled:
+            return True
         from PlSqlParser import PlSqlParser as _Parser
         first = self._input.LT(1)
         if first is None or first.text is None:
@@ -733,6 +757,9 @@ class PlSqlParserBase(Parser):
                     return True
                 if after == _Parser.LEFT_PAREN:
                     depth = 1
+                    order_clauses = 0
+                    offset_clauses = 0
+                    fetch_clauses = 0
                     i = pos + 2
                     for _ in range(10000):
                         inner = self._input.LT(i)
@@ -745,16 +772,37 @@ class PlSqlParserBase(Parser):
                             depth -= 1
                             if depth == 0:
                                 return False
-                        elif (depth == 1 and it == _Parser.FOR
-                              and self._input.LA(i + 1) == _Parser.UPDATE):
-                            return True
+                        elif depth == 1:
+                            if (it == _Parser.FOR
+                                    and self._input.LA(i + 1) == _Parser.UPDATE):
+                                return True
+                            if (it == _Parser.ORDER
+                                    and self._input.LA(i + 1) == _Parser.BY):
+                                order_clauses += 1
+                                if (order_clauses > 1 or offset_clauses > 0
+                                        or fetch_clauses > 0):
+                                    return True
+                            elif it == _Parser.OFFSET:
+                                offset_clauses += 1
+                                if offset_clauses > 1 or fetch_clauses > 0:
+                                    return True
+                            elif (it == _Parser.FETCH
+                                  and self._input.LA(i + 1) in (
+                                      _Parser.APPROXIMATE, _Parser.APPROX,
+                                      _Parser.EXACT, _Parser.FIRST, _Parser.NEXT)):
+                                fetch_clauses += 1
+                                if fetch_clauses > 1:
+                                    return True
                         i += 1
                 return False
             pos += 1
         return False
 
 
+
     def isCursorLoopExpressionNeeded(self):
+        if self._predictionPredicatesDisabled:
+            return True
         from PlSqlParser import PlSqlParser as _Parser
         pos = 1
         while True:
@@ -835,9 +883,13 @@ class PlSqlParserBase(Parser):
         return False
 
     def isNotTableFunctionShape(self):
+        if self._predictionPredicatesDisabled:
+            return True
         return not self.isTableFunctionShape()
 
     def isNotDatatypeFirst(self):
+        if self._predictionPredicatesDisabled:
+            return True
         from PlSqlParser import PlSqlParser as _Parser
         first = self._input.LT(1)
         if first is None or first.text is None:

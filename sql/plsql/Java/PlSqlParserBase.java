@@ -11,6 +11,9 @@ public abstract class PlSqlParserBase extends Parser
     /** True if the last script_unit was PL/SQL (bare '/' requires preceding ';'). */
     private boolean _lastUnitWasPlsql = false;
 
+    /** When set, prediction predicates added after the baseline grammar are bypassed. */
+    private boolean _predictionPredicatesDisabled = false;
+
     /** Canonical catalog owner trusted for an unqualified STANDARD package spec. */
     private String _trustedStandardSpecOwner = null;
 
@@ -52,6 +55,7 @@ public abstract class PlSqlParserBase extends Parser
     @Override
     public void reset() {
         _lastUnitWasPlsql = false;
+        _predictionPredicatesDisabled = false;
         _trustedStandardSpecOwner = null;
         _trustedSysTypeOwner = null;
         _trustedSysTypeName = null;
@@ -107,6 +111,14 @@ public abstract class PlSqlParserBase extends Parser
     public void clearTrustedSysTypeIdentity() {
         _trustedSysTypeOwner = null;
         _trustedSysTypeName = null;
+    }
+
+    public void setPredictionPredicatesEnabled(boolean enabled) {
+        _predictionPredicatesDisabled = !enabled;
+    }
+
+    public boolean isPredictionPredicatesEnabled() {
+        return !_predictionPredicatesDisabled;
     }
 
     public void setLastUnitPlsql() { _lastUnitWasPlsql = true; }
@@ -620,6 +632,8 @@ public abstract class PlSqlParserBase extends Parser
     }
 
     public boolean isNotDatatypeFirst() {
+        if (_predictionPredicatesDisabled)
+            return true;
         Token first = _input.LT(1);
         if (first == null)
             return true;
@@ -675,10 +689,14 @@ public abstract class PlSqlParserBase extends Parser
     }
 
     public boolean isNotTableFunctionShape() {
+        if (_predictionPredicatesDisabled)
+            return true;
         return !isTableFunctionShape();
     }
 
     public boolean isBindVariableStart() {
+        if (_predictionPredicatesDisabled)
+            return true;
         int type = _input.LA(1);
         if (type == PlSqlParser.BINDVAR || type == PlSqlParser.COLON)
             return true;
@@ -695,6 +713,9 @@ public abstract class PlSqlParserBase extends Parser
                     return true;
                 if (after == PlSqlParser.LEFT_PAREN) {
                     int depth = 1;
+                    int orderClauses = 0;
+                    int offsetClauses = 0;
+                    int fetchClauses = 0;
                     for (int i = pos + 2, guard = 0; guard < 10000; i++, guard++) {
                         Token inner = _input.LT(i);
                         if (inner == null || inner.getType() == Token.EOF)
@@ -706,9 +727,26 @@ public abstract class PlSqlParserBase extends Parser
                             depth--;
                             if (depth == 0)
                                 return false;
-                        } else if (depth == 1 && it == PlSqlParser.FOR
-                                && _input.LA(i + 1) == PlSqlParser.UPDATE) {
-                            return true;
+                        } else if (depth == 1) {
+                            if (it == PlSqlParser.FOR
+                                    && _input.LA(i + 1) == PlSqlParser.UPDATE)
+                                return true;
+                            if (it == PlSqlParser.ORDER
+                                    && _input.LA(i + 1) == PlSqlParser.BY) {
+                                if (++orderClauses > 1 || offsetClauses > 0 || fetchClauses > 0)
+                                    return true;
+                            } else if (it == PlSqlParser.OFFSET) {
+                                if (++offsetClauses > 1 || fetchClauses > 0)
+                                    return true;
+                            } else if (it == PlSqlParser.FETCH
+                                    && (_input.LA(i + 1) == PlSqlParser.APPROXIMATE
+                                        || _input.LA(i + 1) == PlSqlParser.APPROX
+                                        || _input.LA(i + 1) == PlSqlParser.EXACT
+                                        || _input.LA(i + 1) == PlSqlParser.FIRST
+                                        || _input.LA(i + 1) == PlSqlParser.NEXT)) {
+                                if (++fetchClauses > 1)
+                                    return true;
+                            }
                         }
                     }
                 }
@@ -720,6 +758,8 @@ public abstract class PlSqlParserBase extends Parser
     }
 
     public boolean isCursorLoopExpressionNeeded() {
+        if (_predictionPredicatesDisabled)
+            return true;
         int pos = 1;
         while (true) {
             Token token = _input.LT(pos);
@@ -790,6 +830,8 @@ public abstract class PlSqlParserBase extends Parser
 
     /** False while another dotted segment can continue the same general element. */
     public boolean isGeneralElementDottedChainDone() {
+        if (_predictionPredicatesDisabled)
+            return true;
         if (_input.LA(1) != PlSqlParser.PERIOD)
             return true;
         Token next = _input.LT(2);
@@ -804,10 +846,15 @@ public abstract class PlSqlParserBase extends Parser
     }
 
     public boolean isFunctionArgumentsDone() {
+        if (_predictionPredicatesDisabled)
+            return true;
         if (_input.LA(1) != PlSqlParser.LEFT_PAREN)
             return true;
-        return _input.LA(2) == PlSqlParser.PLUS_SIGN
-                && _input.LA(3) == PlSqlParser.RIGHT_PAREN;
+        if (_input.LA(2) == PlSqlParser.PLUS_SIGN
+                && _input.LA(3) == PlSqlParser.RIGHT_PAREN)
+            return true;
+        int next = _input.LA(2);
+        return next == PlSqlParser.SELECT || next == PlSqlParser.WITH;
     }
 
     private int skipBalancedTokens(int index, int open, int close) {
@@ -909,6 +956,8 @@ public abstract class PlSqlParserBase extends Parser
     }
 
     public boolean isNotStandardFunctionCall() {
+        if (_predictionPredicatesDisabled)
+            return true;
         return !isStandardFunctionCall();
     }
 
@@ -927,6 +976,8 @@ public abstract class PlSqlParserBase extends Parser
     }
 
     public boolean isStandardFunctionAllowed() {
+        if (_predictionPredicatesDisabled)
+            return true;
         if (!looksLikeSimpleCallStart())
             return true;
         Token first = _input.LT(1);
@@ -952,6 +1003,8 @@ public abstract class PlSqlParserBase extends Parser
     }
 
     public boolean isNotStringFunctionCall() {
+        if (_predictionPredicatesDisabled)
+            return true;
         Token first = _input.LT(1);
         if (first == null)
             return true;
@@ -1052,6 +1105,8 @@ public abstract class PlSqlParserBase extends Parser
 
     /** True unless the input starts with a simple identifier named argument. */
     public boolean isNotNamedIdentifierArgument() {
+        if (_predictionPredicatesDisabled)
+            return true;
         return !isNamedIdentifierArgument();
     }
 

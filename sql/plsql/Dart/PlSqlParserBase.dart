@@ -11,6 +11,7 @@ abstract class PlSqlParserBase extends Parser
     bool _isVersion10 = true;
 
     bool _lastUnitWasPlsql = false;
+    bool _predictionPredicatesDisabled = false;
     String? _trustedStandardSpecOwner;
     String? _trustedSysTypeOwner;
     String? _trustedSysTypeName;
@@ -49,6 +50,7 @@ abstract class PlSqlParserBase extends Parser
     @override
     void reset([bool resetInput = true]) {
         _lastUnitWasPlsql = false;
+        _predictionPredicatesDisabled = false;
         _trustedStandardSpecOwner = null;
         _trustedSysTypeOwner = null;
         _trustedSysTypeName = null;
@@ -93,6 +95,14 @@ abstract class PlSqlParserBase extends Parser
     void clearTrustedSysTypeIdentity() {
         _trustedSysTypeOwner = null;
         _trustedSysTypeName = null;
+    }
+
+    void setPredictionPredicatesEnabled(bool enabled) {
+        _predictionPredicatesDisabled = !enabled;
+    }
+
+    bool isPredictionPredicatesEnabled() {
+        return !_predictionPredicatesDisabled;
     }
 
     void setLastUnitPlsql() { _lastUnitWasPlsql = true; }
@@ -581,20 +591,29 @@ abstract class PlSqlParserBase extends Parser
     }
 
     bool isNotNamedIdentifierArgument() {
+        if (_predictionPredicatesDisabled)
+            return true;
         return !isNamedIdentifierArgument();
     }
 
     /// True unless the next token starts another function-argument group.
     bool isFunctionArgumentsDone() {
+        if (_predictionPredicatesDisabled)
+            return true;
         final stream = tokenStream as CommonTokenStream;
         if (stream.LA(1) != PlSqlLexer.TOKEN_LEFT_PAREN)
             return true;
-        return stream.LA(2) == PlSqlLexer.TOKEN_PLUS_SIGN &&
-               stream.LA(3) == PlSqlLexer.TOKEN_RIGHT_PAREN;
+        if (stream.LA(2) == PlSqlLexer.TOKEN_PLUS_SIGN &&
+            stream.LA(3) == PlSqlLexer.TOKEN_RIGHT_PAREN)
+            return true;
+        final next = stream.LA(2);
+        return next == PlSqlLexer.TOKEN_SELECT || next == PlSqlLexer.TOKEN_WITH;
     }
 
     /// False while another dotted segment can continue the same general element.
     bool isGeneralElementDottedChainDone() {
+        if (_predictionPredicatesDisabled)
+            return true;
         final stream = tokenStream as CommonTokenStream;
         if (stream.LA(1) != PlSqlLexer.TOKEN_PERIOD)
             return true;
@@ -720,6 +739,8 @@ abstract class PlSqlParserBase extends Parser
     }
 
     bool isNotStandardFunctionCall() {
+        if (_predictionPredicatesDisabled)
+            return true;
         return !isStandardFunctionCall();
     }
 
@@ -743,6 +764,8 @@ abstract class PlSqlParserBase extends Parser
     }
 
     bool isStandardFunctionAllowed() {
+        if (_predictionPredicatesDisabled)
+            return true;
         if (!_looksLikeSimpleCallStart())
             return true;
         final first = (tokenStream as CommonTokenStream).LT(1);
@@ -790,6 +813,8 @@ abstract class PlSqlParserBase extends Parser
     }
 
     bool isNotStringFunctionCall() {
+        if (_predictionPredicatesDisabled)
+            return true;
         final stream = tokenStream as CommonTokenStream;
         final first = stream.LT(1);
         final firstText = first == null ? null : first.text;
@@ -896,6 +921,9 @@ abstract class PlSqlParserBase extends Parser
                     return true;
                 if (after == PlSqlLexer.TOKEN_LEFT_PAREN) {
                     int depth = 1;
+                    int orderClauses = 0;
+                    int offsetClauses = 0;
+                    int fetchClauses = 0;
                     for (int i = pos + 2, guard = 0; guard < 10000; i++, guard++) {
                         final inner = stream.LT(i);
                         if (inner == null || inner.type == Token.EOF)
@@ -907,9 +935,29 @@ abstract class PlSqlParserBase extends Parser
                             depth--;
                             if (depth == 0)
                                 return false;
-                        } else if (depth == 1 && it == PlSqlLexer.TOKEN_FOR &&
-                                   stream.LA(i + 1) == PlSqlLexer.TOKEN_UPDATE) {
-                            return true;
+                        } else if (depth == 1) {
+                            if (it == PlSqlLexer.TOKEN_FOR &&
+                                stream.LA(i + 1) == PlSqlLexer.TOKEN_UPDATE)
+                                return true;
+                            if (it == PlSqlLexer.TOKEN_ORDER &&
+                                stream.LA(i + 1) == PlSqlLexer.TOKEN_BY) {
+                                orderClauses++;
+                                if (orderClauses > 1 || offsetClauses > 0 || fetchClauses > 0)
+                                    return true;
+                            } else if (it == PlSqlLexer.TOKEN_OFFSET) {
+                                offsetClauses++;
+                                if (offsetClauses > 1 || fetchClauses > 0)
+                                    return true;
+                            } else if (it == PlSqlLexer.TOKEN_FETCH &&
+                                       (stream.LA(i + 1) == PlSqlLexer.TOKEN_APPROXIMATE ||
+                                        stream.LA(i + 1) == PlSqlLexer.TOKEN_APPROX ||
+                                        stream.LA(i + 1) == PlSqlLexer.TOKEN_EXACT ||
+                                        stream.LA(i + 1) == PlSqlLexer.TOKEN_FIRST ||
+                                        stream.LA(i + 1) == PlSqlLexer.TOKEN_NEXT)) {
+                                fetchClauses++;
+                                if (fetchClauses > 1)
+                                    return true;
+                            }
                         }
                     }
                 }
@@ -921,6 +969,8 @@ abstract class PlSqlParserBase extends Parser
     }
 
     bool isCursorLoopExpressionNeeded() {
+        if (_predictionPredicatesDisabled)
+            return true;
         final stream = tokenStream as CommonTokenStream;
         int pos = 1;
         while (true) {
@@ -1012,10 +1062,14 @@ abstract class PlSqlParserBase extends Parser
     }
 
     bool isNotTableFunctionShape() {
+        if (_predictionPredicatesDisabled)
+            return true;
         return !isTableFunctionShape();
     }
 
     bool isNotDatatypeFirst() {
+        if (_predictionPredicatesDisabled)
+            return true;
         final stream = tokenStream as CommonTokenStream;
         final first = stream.LT(1);
         final firstText = first == null ? null : first.text;

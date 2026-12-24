@@ -15,6 +15,7 @@ class PlSqlParserBase : public antlr4::Parser
     bool _isVersion10 = true;
 
     bool _lastUnitWasPlsql = false;
+    bool _predictionPredicatesDisabled = false;
 
     std::string _trustedStandardSpecOwner;
     std::string _trustedSysTypeOwner;
@@ -25,6 +26,7 @@ class PlSqlParserBase : public antlr4::Parser
 
     void reset() override {
         _lastUnitWasPlsql = false;
+        _predictionPredicatesDisabled = false;
         _trustedStandardSpecOwner.clear();
         _trustedSysTypeOwner.clear();
         _trustedSysTypeName.clear();
@@ -83,6 +85,14 @@ class PlSqlParserBase : public antlr4::Parser
     {
         _trustedSysTypeOwner.clear();
         _trustedSysTypeName.clear();
+    }
+
+    void setPredictionPredicatesEnabled(bool enabled) {
+        _predictionPredicatesDisabled = !enabled;
+    }
+
+    bool isPredictionPredicatesEnabled() const {
+        return !_predictionPredicatesDisabled;
     }
 
     void setLastUnitPlsql() { _lastUnitWasPlsql = true; }
