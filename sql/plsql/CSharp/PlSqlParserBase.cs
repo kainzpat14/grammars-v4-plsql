@@ -669,6 +669,35 @@ public abstract class PlSqlParserBase : Parser
     }
 
     /// <summary>True unless the next token starts another function-argument group.</summary>
+    public bool isCallDotContinuation()
+    {
+        if (_predictionPredicatesDisabled)
+            return true;
+        var stream = TokenStream;
+        if (stream.LA(1) != PlSqlParser.PERIOD)
+            return true;
+        if (stream.LA(2) == PlSqlParser.INTRODUCER)
+            return true;
+        var prev = stream.LT(-1);
+        if (prev != null && prev.Type == PlSqlParser.RIGHT_PAREN)
+            return true;
+        for (int pos = -2; pos >= -64; pos--)
+        {
+            var token = stream.LT(pos);
+            if (token == null || token.Type == TokenConstants.EOF)
+                return false;
+            int type = token.Type;
+            if (type == PlSqlParser.AT_SIGN)
+                return true;
+            if (type == PlSqlParser.SEMICOLON || type == PlSqlParser.LEFT_PAREN ||
+                type == PlSqlParser.RIGHT_PAREN || type == PlSqlParser.COMMA ||
+                type == PlSqlParser.CALL || type == PlSqlParser.BEGIN ||
+                type == PlSqlParser.END)
+                return false;
+        }
+        return false;
+    }
+
     public bool isFunctionArgumentsDone()
     {
         if (_predictionPredicatesDisabled)

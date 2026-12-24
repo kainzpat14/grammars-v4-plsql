@@ -597,6 +597,36 @@ abstract class PlSqlParserBase extends Parser
     }
 
     /// True unless the next token starts another function-argument group.
+    bool isCallDotContinuation() {
+        if (_predictionPredicatesDisabled)
+            return true;
+        final stream = tokenStream as CommonTokenStream;
+        if (stream.LA(1) != PlSqlLexer.TOKEN_PERIOD)
+            return true;
+        if (stream.LA(2) == PlSqlLexer.TOKEN_INTRODUCER)
+            return true;
+        final prev = stream.LT(-1);
+        if (prev != null && prev.type == PlSqlLexer.TOKEN_RIGHT_PAREN)
+            return true;
+        for (int pos = -2; pos >= -64; pos--) {
+            final token = stream.LT(pos);
+            if (token == null || token.type == Token.EOF)
+                return false;
+            final type = token.type;
+            if (type == PlSqlLexer.TOKEN_AT_SIGN)
+                return true;
+            if (type == PlSqlLexer.TOKEN_SEMICOLON ||
+                type == PlSqlLexer.TOKEN_LEFT_PAREN ||
+                type == PlSqlLexer.TOKEN_RIGHT_PAREN ||
+                type == PlSqlLexer.TOKEN_COMMA ||
+                type == PlSqlLexer.TOKEN_CALL ||
+                type == PlSqlLexer.TOKEN_BEGIN ||
+                type == PlSqlLexer.TOKEN_END)
+                return false;
+        }
+        return false;
+    }
+
     bool isFunctionArgumentsDone() {
         if (_predictionPredicatesDisabled)
             return true;

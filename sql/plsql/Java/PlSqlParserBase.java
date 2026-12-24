@@ -845,6 +845,33 @@ public abstract class PlSqlParserBase extends Parser
         return !firstSet.contains(next.getType());
     }
 
+
+    public boolean isCallDotContinuation() {
+        if (_predictionPredicatesDisabled)
+            return true;
+        if (_input.LA(1) != PlSqlParser.PERIOD)
+            return true;
+        if (_input.LA(2) == PlSqlParser.INTRODUCER)
+            return true;
+        Token prev = _input.LT(-1);
+        if (prev != null && prev.getType() == PlSqlParser.RIGHT_PAREN)
+            return true;
+        for (int pos = -2; pos >= -64; pos--) {
+            Token token = _input.LT(pos);
+            if (token == null || token.getType() == Token.EOF)
+                return false;
+            int type = token.getType();
+            if (type == PlSqlParser.AT_SIGN)
+                return true;
+            if (type == PlSqlParser.SEMICOLON || type == PlSqlParser.LEFT_PAREN
+                    || type == PlSqlParser.RIGHT_PAREN || type == PlSqlParser.COMMA
+                    || type == PlSqlParser.CALL || type == PlSqlParser.BEGIN
+                    || type == PlSqlParser.END)
+                return false;
+        }
+        return false;
+    }
+
     public boolean isFunctionArgumentsDone() {
         if (_predictionPredicatesDisabled)
             return true;

@@ -602,6 +602,33 @@ export default class PlSqlParserBase extends antlr4.Parser {
   }
 
   /** True unless the next token starts another function-argument group. */
+  isCallDotContinuation() {
+    if (this._predictionPredicatesDisabled)
+      return true;
+    const stream = this.getTokenStream();
+    if (stream.LA(1) !== PlSqlLexer.PERIOD)
+      return true;
+    if (stream.LA(2) === PlSqlLexer.INTRODUCER)
+      return true;
+    const prev = stream.LT(-1);
+    if (prev != null && prev.type === PlSqlLexer.RIGHT_PAREN)
+      return true;
+    for (let pos = -2; pos >= -64; pos--) {
+      const token = stream.LT(pos);
+      if (token == null || token.type === antlr4.Token.EOF)
+        return false;
+      const type = token.type;
+      if (type === PlSqlLexer.AT_SIGN)
+        return true;
+      if (type === PlSqlLexer.SEMICOLON || type === PlSqlLexer.LEFT_PAREN ||
+          type === PlSqlLexer.RIGHT_PAREN || type === PlSqlLexer.COMMA ||
+          type === PlSqlLexer.CALL || type === PlSqlLexer.BEGIN ||
+          type === PlSqlLexer.END)
+        return false;
+    }
+    return false;
+  }
+
   isFunctionArgumentsDone() {
     if (this._predictionPredicatesDisabled)
       return true;

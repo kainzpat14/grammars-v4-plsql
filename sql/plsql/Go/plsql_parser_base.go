@@ -721,6 +721,41 @@ func (p *PlSqlParserBase) isNamedIdentifierArgument() bool {
     return true
 }
 
+func (p *PlSqlParserBase) isCallDotContinuation() bool {
+    if p._predictionPredicatesDisabled {
+        return true
+    }
+    stream := p.GetTokenStream().(*antlr.CommonTokenStream)
+    if stream.LA(1) != PlSqlParserPERIOD {
+        return true
+    }
+    if stream.LA(2) == PlSqlParserINTRODUCER {
+        return true
+    }
+    if prev := stream.LT(-1); prev != nil && prev.GetTokenType() == PlSqlParserRIGHT_PAREN {
+        return true
+    }
+    for pos := -2; pos >= -64; pos-- {
+        token := stream.LT(pos)
+        if token == nil || token.GetTokenType() == antlr.TokenEOF {
+            return false
+        }
+        typ := token.GetTokenType()
+        if typ == PlSqlParserAT_SIGN {
+            return true
+        }
+        if typ == PlSqlParserSEMICOLON || typ == PlSqlParserLEFT_PAREN ||
+            typ == PlSqlParserRIGHT_PAREN || typ == PlSqlParserCOMMA ||
+            typ == PlSqlParserCALL || typ == PlSqlParserBEGIN ||
+            typ == PlSqlParserEND {
+            return false
+        }
+    }
+    return false
+}
+
+// isFunctionArgumentsDone reports that no further function-argument group starts.
+
 // isFunctionArgumentsDone reports that no further function-argument group starts.
 func (p *PlSqlParserBase) isFunctionArgumentsDone() bool {
     if p._predictionPredicatesDisabled {

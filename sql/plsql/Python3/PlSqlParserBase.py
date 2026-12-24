@@ -529,6 +529,29 @@ class PlSqlParserBase(Parser):
             return True
         return not self.isNamedIdentifierArgument()
 
+    def isCallDotContinuation(self):
+        if self._predictionPredicatesDisabled:
+            return True
+        from PlSqlParser import PlSqlParser as _Parser
+        if self._input.LA(1) != _Parser.PERIOD:
+            return True
+        if self._input.LA(2) == _Parser.INTRODUCER:
+            return True
+        prev = self._input.LT(-1)
+        if prev is not None and prev.type == _Parser.RIGHT_PAREN:
+            return True
+        for pos in range(-2, -65, -1):
+            token = self._input.LT(pos)
+            if token is None or token.type == Token.EOF:
+                return False
+            typ = token.type
+            if typ == _Parser.AT_SIGN:
+                return True
+            if typ in (_Parser.SEMICOLON, _Parser.LEFT_PAREN, _Parser.RIGHT_PAREN,
+                       _Parser.COMMA, _Parser.CALL, _Parser.BEGIN, _Parser.END):
+                return False
+        return False
+
     def isFunctionArgumentsDone(self):
         if self._predictionPredicatesDisabled:
             return True

@@ -491,6 +491,33 @@ bool PlSqlParserBase::isNotNamedIdentifierArgument() {
     return !isNamedIdentifierArgument();
 }
 
+bool PlSqlParserBase::isCallDotContinuation() {
+    if (_predictionPredicatesDisabled)
+        return true;
+    auto *stream = dynamic_cast<antlr4::CommonTokenStream*>(getTokenStream());
+    if (stream->LA(1) != PlSqlParser::PERIOD)
+        return true;
+    if (stream->LA(2) == PlSqlParser::INTRODUCER)
+        return true;
+    auto *prev = stream->LT(-1);
+    if (prev != nullptr && prev->getType() == PlSqlParser::RIGHT_PAREN)
+        return true;
+    for (int pos = -2; pos >= -64; pos--) {
+        auto *token = stream->LT(pos);
+        if (token == nullptr || token->getType() == antlr4::Token::EOF)
+            return false;
+        int type = token->getType();
+        if (type == PlSqlParser::AT_SIGN)
+            return true;
+        if (type == PlSqlParser::SEMICOLON || type == PlSqlParser::LEFT_PAREN ||
+            type == PlSqlParser::RIGHT_PAREN || type == PlSqlParser::COMMA ||
+            type == PlSqlParser::CALL || type == PlSqlParser::BEGIN ||
+            type == PlSqlParser::END)
+            return false;
+    }
+    return false;
+}
+
 bool PlSqlParserBase::isFunctionArgumentsDone() {
     if (_predictionPredicatesDisabled)
         return true;

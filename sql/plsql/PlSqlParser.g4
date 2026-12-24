@@ -7195,7 +7195,7 @@ return_statement
     ;
 
 call_statement
-    : CALL? (routine_name | bind_variable) function_argument? ('.' routine_name function_argument?)* (
+    : CALL? (routine_name | bind_variable) function_argument? ({this.isCallDotContinuation()}? '.' routine_name function_argument?)* (
         INTO bind_variable
     )?
     ;
