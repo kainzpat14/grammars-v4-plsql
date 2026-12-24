@@ -88,3 +88,8 @@ EXCEPTION
     FORALL i IN INDICES OF tab (SELECT x, y FROM t);
 END;
 /
+
+BEGIN
+  PARALLEL_ENABLE @ "Q" . _ lg . "Q" . "Q" count_x ( );
+END;
+/

@@ -7195,9 +7195,7 @@ return_statement
     ;
 
 call_statement
-    : CALL? (routine_name | bind_variable) (
-        function_argument ('.' routine_name function_argument)* ('.' routine_name)?
-    )? (
+    : CALL? (routine_name | bind_variable) function_argument? ('.' routine_name function_argument?)* (
         INTO bind_variable
     )?
     ;
