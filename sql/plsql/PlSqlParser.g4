@@ -9250,7 +9250,7 @@ implementation_type_name
     ;
 
 parameter_name
-    : identifier
+    : {_input.LA(1) != COLLECTION}? identifier
     | COLLECTION {this.isProtectedStandardCollectionParameter()}?
     ;
 
@@ -10472,6 +10472,7 @@ non_reserved_keywords_pre12c
     | ANALYZE
     | ANCILLARY
     | AND_EQUAL
+    | ANNOTATIONS
     | ANTIJOIN
     | ANYSCHEMA
     | APPENDCHILDXML
@@ -10480,6 +10481,7 @@ non_reserved_keywords_pre12c
     | APPLY
     | ARCHIVELOG
     | ARCHIVE
+    | ARE
     | ARRAY
     | ASCII
     | ASCIISTR
@@ -10501,10 +10503,13 @@ non_reserved_keywords_pre12c
     | AUTOEXTEND
     | AUTOMATIC
     | AUTO
+    | AUTOBACKUP
     | AVAILABILITY
     | AVERAGE_RANK
     | AVG
     | BACKUP
+    | BACKUPSET
+    | BADFILE
     | BASICFILE
     | BASIC
     | BATCH
@@ -10514,7 +10519,9 @@ non_reserved_keywords_pre12c
     | BEHALF
     | BFILE
     | BFILENAME
+    | BIG
     | BIGFILE
+    | BIGINT
     | BINARY_DOUBLE_INFINITY
     | BINARY_DOUBLE
     | BINARY_DOUBLE_NAN
@@ -10530,6 +10537,7 @@ non_reserved_keywords_pre12c
     | BITMAPS
     | BITMAP_TREE
     | BITS
+    | BLANKS
     | BLOB
     | BLOCK
     | BLOCK_RANGE
@@ -10550,12 +10558,14 @@ non_reserved_keywords_pre12c
     | BYPASS_RECURSIVE_CHECK
     | BYPASS_UJVC
     | BYTE
+    | BYTEORDERMARK
     | CACHE_CB
     | CACHE_INSTANCES
     | CACHE
     | CACHE_TEMP_TABLE
     | CALL
     | CANCEL
+    | CANONICAL
     | CARDINALITY
     | CASCADE
     | CASE
@@ -10566,9 +10576,11 @@ non_reserved_keywords_pre12c
     | CERTIFICATE
     | CFILE
     | CHAINED
+    | CHANGETRACKING
     | CHANGE_DUPKEY_ERROR_INDEX
     | CHANGE
     | CHARACTER
+    | CHARACTERS
     | CHAR_CS
     | CHARTOROWID
     | CHECK_ACL_REWRITE
@@ -10594,6 +10606,7 @@ non_reserved_keywords_pre12c
     | CO_AUTH_IND
     | COLD
     | COLLECT
+    | COLLECTION
     | COLUMNAR
     | COLUMN_AUTH_INDICATOR
     | COLUMN
@@ -10612,8 +10625,10 @@ non_reserved_keywords_pre12c
     | COMPOSITE_LIMIT
     | COMPOSITE
     | COMPOUND
+    | COMPUTATION
     | COMPUTE
     | CONCAT
+    | CONCURRENT
     | CONFIRM
     | CONFORMING
     | CONNECT_BY_CB_WHR_ONLY
@@ -10681,10 +10696,13 @@ non_reserved_keywords_pre12c
     | DATAFILE
     | DATAFILES
     | DATA
+    | DATAGUARDCONFIG
     | DATAOBJNO
     | DATAOBJ_TO_PARTITION
+    | DATE_CACHE
     | DATE_MODE
     | DAY
+    | DAY_TO_SECOND
     | DBA
     | DBA_RECYCLEBIN
     | DBLINK
@@ -10703,6 +10721,7 @@ non_reserved_keywords_pre12c
     | DECR
     | DECRYPT
     | DEDUPLICATE
+    | DEFAULTIF
     | DEFAULTS
     | DEFERRABLE
     | DEFERRED
@@ -10711,6 +10730,7 @@ non_reserved_keywords_pre12c
     | DEGREE
     | DELAY
     | DELETEXML
+    | DELIMITED
     | DEMAND
     | DENSE_RANKM
     | DENSE_RANK
@@ -10723,14 +10743,17 @@ non_reserved_keywords_pre12c
     | DETERMINES
     | DICTIONARY
     | DIMENSION
+    | DIRECTIO
     | DIRECT_LOAD
     | DIRECTORY
     | DIRECT_PATH
     | DISABLE
+    | DISABLE_DIRECTORY_LINK_CHECK
     | DISABLE_PRESET
     | DISABLE_RPKE
     | DISALLOW
     | DISASSOCIATE
+    | DISCARDFILE
     | DISCONNECT
     | DISKGROUP
     | DISK
@@ -10740,6 +10763,9 @@ non_reserved_keywords_pre12c
     | DISTRIBUTED
     | DML
     | DML_UPDATE
+    | DNFS_DISABLE
+    | DNFS_ENABLE
+    | DNFS_READBUFFERS
     | DOCFIDELITY
     | DOCUMENT
     | DOMAIN_INDEX_FILTER
@@ -10752,6 +10778,7 @@ non_reserved_keywords_pre12c
     | DROP_GROUP
     | DST_UPGRADE_INSERT_CONV
     | DUMP
+    | DUMPSET
     | DYNAMIC
     | DYNAMIC_SAMPLING_EST_CDN
     | DYNAMIC_SAMPLING
@@ -10763,6 +10790,8 @@ non_reserved_keywords_pre12c
     | ELIMINATE_JOIN
     | ELIMINATE_OBY
     | ELIMINATE_OUTER_JOIN
+    | ELSIF
+    | EMBEDDED
     | EMPTY_BLOB
     | EMPTY_CLOB
     | EMPTY_
@@ -10771,6 +10800,8 @@ non_reserved_keywords_pre12c
     | ENCODING
     | ENCRYPTION
     | ENCRYPT
+    | ENCRYPTPASSWORDISNULL
+    | ENDIAN
     | END_OUTLINE_DATA
     | ENFORCED
     | ENFORCE
@@ -10783,6 +10814,7 @@ non_reserved_keywords_pre12c
     | ERROR_ON_OVERLAP_TIME
     | ERRORS
     | ESCAPE
+    | ESCAPED
     | ESTIMATE
     | EVALNAME
     | EVALUATION
@@ -10835,6 +10867,7 @@ non_reserved_keywords_pre12c
     | FIRST
     | FIRST_ROWS
     | FIRST_VALUE
+    | FIXED
     | FLAGGER
     | FLASHBACK
     | FLASH_CACHE
@@ -10876,6 +10909,7 @@ non_reserved_keywords_pre12c
     | GUARANTEED
     | GUARANTEE
     | GUARD
+    | HADOOP_TRAILERS
     | HASH_AJ
     | HASHKEYS
     | HASH
@@ -10902,6 +10936,7 @@ non_reserved_keywords_pre12c
     | ID
     | IF
     | IGNORE
+    | IGNORE_CHARS_AFTER_EOR
     | IGNORE_OPTIM_EMBEDDED_HINTS
     | IGNORE_ROW_ON_DUPKEY_INDEX
     | IGNORE_WHERE_CLAUSE
@@ -10948,6 +10983,7 @@ non_reserved_keywords_pre12c
     | INLINE_XMLTYPE_NT
     | IN_MEMORY_METADATA
     | INNER
+    | INPUTFORMAT
     | INSERTCHILDXMLAFTER
     | INSERTCHILDXMLBEFORE
     | INSERTCHILDXML
@@ -10972,6 +11008,7 @@ non_reserved_keywords_pre12c
     | INVALIDATE
     | INVISIBLE
     | IN_XQUERY
+    | IO_OPTIONS
     | ISOLATION_LEVEL
     | ISOLATION
     | ITERATE
@@ -10988,14 +11025,18 @@ non_reserved_keywords_pre12c
     | KEYS
     | KILL
     | LAG
+    | LAG_DIFF
+    | LAG_DIFF_PERCENT
     | LAST_DAY
     | LAST
     | LAST_VALUE
     | LATERAL
+    | LATEST
     | LAYER
     | LDAP_REGISTRATION_ENABLED
     | LDAP_REGISTRATION
     | LDAP_REG_SYNC_INTERVAL
+    | LDRTRIM
     | LEADING
     | LEAD
     | LEAF
@@ -11020,10 +11061,13 @@ non_reserved_keywords_pre12c
     | LINK
     | LISTAGG
     | LIST
+    | LITTLE
+    | LLS
     | LN
     | LNNVL
     | LOAD
     | LOB
+    | LOBFILE
     | LOBNVL
     | LOBS
     | LOCAL_INDEXES
@@ -11046,6 +11090,7 @@ non_reserved_keywords_pre12c
     | LOWER
     | LOW
     | LPAD
+    | LRTRIM
     | LTRIM
     | MAIN
     | MAKE_REF
@@ -11176,14 +11221,23 @@ non_reserved_keywords_pre12c
     | NLS_SPECIAL_CHARS
     | NLS_TERRITORY
     | NLS_UPPER
+    | NOLOGFILE
     | NO_ACCESS
     | NOAPPEND
     | NOARCHIVELOG
     | NOAUDIT
+    | NOBADFILE
+    | NOCHECK
+    | NOEXTEND
     | NO_BASETABLE_MULTIMV_REWRITE
     | NO_BIND_AWARE
     | NO_BUFFER
     | NOCACHE
+    | NODIRECTIO
+    | NODISCARDFILE
+    | NOLOG
+    | NONULLIF
+    | NOSCALE
     | NO_CARTESIAN
     | NO_CHECK_ACL_REWRITE
     | NO_CLUSTER_BY_ROWID
@@ -11198,6 +11252,8 @@ non_reserved_keywords_pre12c
     | NOCPU_COSTING
     | NOCYCLE
     | NODELAY
+    | NOSHARD
+    | NOTRIM
     | NO_DOMAIN_INDEX_FILTER
     | NO_DST_UPGRADE_INSERT_CONV
     | NO_ELIMINATE_JOIN
@@ -11325,6 +11381,7 @@ non_reserved_keywords_pre12c
     | OLD_PUSH_PRED
     | OLTP
     | ONLINE
+    | ONLINELOG
     | ONLY
     | OPAQUE
     | OPAQUE_TRANSFORM
@@ -11338,7 +11395,10 @@ non_reserved_keywords_pre12c
     | OPTIMIZE
     | OPTIMIZER_FEATURES_ENABLE
     | OPTIMIZER_GOAL
+    | OPTIONALLY
     | OPT_PARAM
+    | ORACLE_DATE
+    | ORACLE_NUMBER
     | ORA_BRANCH
     | ORADEBUG
     | ORA_DST_AFFECTED
@@ -11363,6 +11423,7 @@ non_reserved_keywords_pre12c
     | OUTER
     | OUTLINE_LEAF
     | OUTLINE
+    | OUTPUTFORMAT
     | OUT_OF_LINE
     | OVERFLOW_
     | OVERFLOW_NOMOVE
@@ -11378,8 +11439,10 @@ non_reserved_keywords_pre12c
     | PARALLEL
     | PARAMETERS
     | PARAM
+    | PARAMETERFILE
     | PARENT
     | PARITY
+    | PARQUET
     | PARTIALLY
     | PARTITION_HASH
     | PARTITION_LIST
@@ -11415,6 +11478,7 @@ non_reserved_keywords_pre12c
     | PFILE
     | PHYSICAL
     | PIKEY
+    | PIPE
     | PIV_GB
     | PIVOT
     | PIV_SSF
@@ -11450,6 +11514,7 @@ non_reserved_keywords_pre12c
     | PREDICTION_PROBABILITY
     | PREDICTION_SET
     | PREPARE
+    | PREPROCESSOR
     | PRESENT
     | PRESENTNNV
     | PRESENTV
@@ -11496,9 +11561,11 @@ non_reserved_keywords_pre12c
     | RAWTONHEX
     | RBA
     | RBO_OUTLINE
+    | RCFILE
     | RDBA
     | READ
     | READS
+    | READSIZE
     | REAL
     | REBALANCE
     | REBUILD
@@ -11539,6 +11606,7 @@ non_reserved_keywords_pre12c
     | REJECT
     | REKEY
     | RELATIONAL
+    | RELIES_ON
     | RELY
     | REMAINDER
     | REMOTE_MAPPED
@@ -11624,7 +11692,10 @@ non_reserved_keywords_pre12c
     | SEMI_TO_INNER
     | SEQUENCED
     | SEQUENCE
+    | SEQUENCEFILE
     | SEQUENTIAL
+    | SERDE
+    | SERDEPROPERTIES
     | SERIALIZABLE
     | SERVERERROR
     | SERVICE
@@ -11637,6 +11708,7 @@ non_reserved_keywords_pre12c
     | SETTINGS
     | SET_TO_JOIN
     | SEVERE
+    | SHARD
     | SHARED
     | SHARED_POOL
     | SHOW
@@ -11652,6 +11724,7 @@ non_reserved_keywords_pre12c
     | SINGLETASK
     | SINH
     | SIN
+    | SIZES
     | SKIP_EXT_OPTIMIZER
     | SKIP_
     | SKIP_UNQ_UNUSABLE_IDX
@@ -11677,6 +11750,7 @@ non_reserved_keywords_pre12c
     | STANDBY_MAX_DATA_DELAY
     | STANDBY
     | STAR
+    | STARTOF
     | STAR_TRANSFORMATION
     | STARTUP
     | STATEMENT_ID
@@ -11725,6 +11799,7 @@ non_reserved_keywords_pre12c
     | SUMMARY
     | SUM
     | SUPPLEMENTAL
+    | SUPPRESSES_WARNING_6009
     | SUSPEND
     | SWAP_JOIN_INPUTS
     | SWITCH
@@ -12005,10 +12080,13 @@ non_reserved_keywords_pre12c
     | TEMPLATE_TABLE
     | TEMPORARY
     | TEMP_TABLE
+    | TERMINATED
     | TEST
+    | TEXTFILE
     | THAN
     | THE
     | THEN
+    | THESE
     | THREAD
     | THROUGH
     | TIME
@@ -12023,6 +12101,7 @@ non_reserved_keywords_pre12c
     | TIME_ZONE
     | TIMEZONE_OFFSET
     | TIMEZONE_REGION
+    | TINYINT
     | TIV_GB
     | TIV_SSF
     | TO_BINARY_DOUBLE
@@ -12075,6 +12154,7 @@ non_reserved_keywords_pre12c
     | UNDO
     | UNDROP
     | UNIFORM
+    | UNIONTYPE
     | UNISTR
     | UNLIMITED
     | UNLOAD
@@ -12089,6 +12169,7 @@ non_reserved_keywords_pre12c
     | UNQUIESCE
     | UNRECOVERABLE
     | UNRESTRICTED
+    | UNSIGNED
     | UNTIL
     | UNUSABLE
     | UNUSED
@@ -12128,7 +12209,10 @@ non_reserved_keywords_pre12c
     | VALIDATE
     | VALIDATION
     | VALUE
+    | VARCHARC
     | VARIANCE
+    | VARRAW
+    | VARRAWC
     | VAR_POP
     | VARRAY
     | VARRAYS
@@ -12160,6 +12244,7 @@ non_reserved_keywords_pre12c
     | WITHIN
     | WITHOUT
     | WORK
+    | WORKERID
     | WRAPPED
     | WRITE
     | XDB_FASTPATH_INSERT
@@ -12178,6 +12263,7 @@ non_reserved_keywords_pre12c
     | XMLEXISTS2
     | XMLEXISTS
     | XMLFOREST
+    | XMLINDEX
     | XMLINDEX_REWRITE_IN_SELECT
     | XMLINDEX_REWRITE
     | XMLINDEX_SEL_IDX_TBL
@@ -12194,13 +12280,17 @@ non_reserved_keywords_pre12c
     | XMLSCHEMA
     | XMLSERIALIZE
     | XMLTABLE
+    | XMLTAG
     | XMLTRANSFORMBLOB
     | XMLTRANSFORM
     | XMLTYPE
     | XPATHTABLE
     | XS_SYS_CONTEXT
+    | XTRANSPORT
     | YEAR
+    | YEAR_TO_MONTH
     | YES
     | ZONE
+    | ZONED
     ;
 
