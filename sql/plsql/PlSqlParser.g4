@@ -7825,6 +7825,7 @@ values_clause
         record_name
         | '(' expressions_ ')' (COMMA '(' expressions_ ')')*
         | collection_expression
+        | general_element
     )
     ;
 
