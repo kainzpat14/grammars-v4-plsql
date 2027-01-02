@@ -1,0 +1,1 @@
+SET ROLE r IDENTIFIED BY "pw"

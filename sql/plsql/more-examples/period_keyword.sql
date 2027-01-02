@@ -1,0 +1,1 @@
+ALTER TABLE t ADD (PERIOD FOR vt (s, e))

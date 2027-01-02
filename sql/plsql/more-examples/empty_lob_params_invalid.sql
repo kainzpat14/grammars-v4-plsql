@@ -1,0 +1,1 @@
+CREATE TABLE t (c CLOB) LOB (c) STORE AS ()
